@@ -43,7 +43,7 @@ func orgResource(org *dotenv.Organization) dotenv.JSONAPIData {
 	return dotenv.JSONAPIData{Type: testTypeOrganizations, ID: org.ID, Attributes: org}
 }
 
-func newOrgServer(t *testing.T, method, path string, status int, data interface{}, checkRequest func(*http.Request)) *httptest.Server {
+func newOrgServer(t *testing.T, method, path string, status int, data any, checkRequest func(*http.Request)) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, path, r.URL.Path)
@@ -114,7 +114,7 @@ func TestOrganizationsService_List(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var data interface{}
+			var data any
 			if tt.mockOrgs != nil {
 				resources := make([]dotenv.JSONAPIData, 0, len(tt.mockOrgs))
 				for _, org := range tt.mockOrgs {
@@ -192,7 +192,7 @@ func TestOrganizationsService_Get(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var data interface{}
+			var data any
 			if tt.mockOrg != nil {
 				data = orgResource(tt.mockOrg)
 			}
@@ -262,7 +262,7 @@ func TestOrganizationsService_Create(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var data interface{}
+			var data any
 			if tt.mockOrg != nil {
 				data = orgResource(tt.mockOrg)
 			}
@@ -349,7 +349,7 @@ func TestOrganizationsService_Update(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var data interface{}
+			var data any
 			if tt.mockOrg != nil {
 				data = orgResource(tt.mockOrg)
 			}

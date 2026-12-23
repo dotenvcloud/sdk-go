@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
@@ -16,15 +17,10 @@ func BenchmarkClient_Organizations_List(b *testing.B) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 	ctx := context.Background()
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, resp, err := client.Organizations.List(ctx, nil)
 		closeBody(resp)
 		if err != nil {
@@ -38,8 +34,7 @@ func BenchmarkEncryption(b *testing.B) {
 	plaintext := "This is a test secret value that needs to be encrypted"
 
 	b.Run("Encrypt", func(b *testing.B) {
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			_, err := dotenv.Encrypt(plaintext, key)
 			if err != nil {
 				b.Fatal(err)
@@ -49,8 +44,7 @@ func BenchmarkEncryption(b *testing.B) {
 
 	b.Run("Decrypt", func(b *testing.B) {
 		encrypted, _ := dotenv.Encrypt(plaintext, key)
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			_, err := dotenv.Decrypt(encrypted, key)
 			if err != nil {
 				b.Fatal(err)
@@ -59,8 +53,7 @@ func BenchmarkEncryption(b *testing.B) {
 	})
 
 	b.Run("EncryptDecrypt", func(b *testing.B) {
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			encrypted, err := dotenv.Encrypt(plaintext, key)
 			if err != nil {
 				b.Fatal(err)
@@ -75,8 +68,7 @@ func BenchmarkEncryption(b *testing.B) {
 
 func BenchmarkKeyOperations(b *testing.B) {
 	b.Run("GenerateKey", func(b *testing.B) {
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			_, err := dotenv.GenerateKey()
 			if err != nil {
 				b.Fatal(err)
@@ -86,8 +78,7 @@ func BenchmarkKeyOperations(b *testing.B) {
 
 	b.Run("EncodeDecodeKey", func(b *testing.B) {
 		key, _ := dotenv.GenerateKey()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			encoded := dotenv.EncodeKey(key)
 			_, err := dotenv.DecodeKey(encoded)
 			if err != nil {
@@ -98,43 +89,27 @@ func BenchmarkKeyOperations(b *testing.B) {
 }
 
 func BenchmarkJSONParsing(b *testing.B) {
-	// Large response payload
-	largeResponse := `{
-		"data": [
-`
-	for i := 0; i < 100; i++ {
-		if i > 0 {
-			largeResponse += ","
+	var largeResponse dotenv.SecretsHierarchyResponse
+	largeResponse.Data.Type = testTypeSecrets
+	largeResponse.Data.Attributes.Levels = make(map[string]dotenv.SecretLevel, 100)
+	for i := range 100 {
+		n := strconv.Itoa(i)
+		largeResponse.Data.Attributes.Levels["level-"+n] = dotenv.SecretLevel{
+			Content: "SECRET_" + n + "=encrypted_value_here_with_some_long_content_to_simulate_real_data",
+			Source:  testLevelProject,
 		}
-		largeResponse += `
-			{
-				"type": "secrets",
-				"id": "secret-` + string(rune(i)) + `",
-				"attributes": {
-					"key": "SECRET_` + string(rune(i)) + `",
-					"value": "encrypted_value_here_with_some_long_content_to_simulate_real_data"
-				}
-			}`
 	}
-	largeResponse += `
-		]
-	}`
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		writeBody(b, w, largeResponse)
+		writeJSON(b, w, largeResponse)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 	ctx := context.Background()
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, resp, err := client.Secrets.GetProjectSecrets(ctx, "test-project", "", "")
 		closeBody(resp)
 		if err != nil {
@@ -150,11 +125,7 @@ func BenchmarkConcurrentRequests(b *testing.B) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 	ctx := context.Background()
 
 	b.RunParallel(func(pb *testing.PB) {

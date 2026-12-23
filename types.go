@@ -97,19 +97,19 @@ type EncryptionKey struct {
 
 // API Response Types for JSON:API format
 type JSONAPIResponse struct {
-	Data     interface{}    `json:"data"`
+	Data     any            `json:"data"`
 	Meta     *Meta          `json:"meta,omitempty"`
 	Links    *Links         `json:"links,omitempty"`
-	Included []interface{}  `json:"included,omitempty"`
+	Included []any          `json:"included,omitempty"`
 	Errors   []JSONAPIError `json:"errors,omitempty"`
 }
 
 // JSONAPIData represents a JSON:API data element
 type JSONAPIData struct {
-	Type          string                 `json:"type"`
-	ID            string                 `json:"id"`
-	Attributes    interface{}            `json:"attributes"`
-	Relationships map[string]interface{} `json:"relationships,omitempty"`
+	Type          string         `json:"type"`
+	ID            string         `json:"id"`
+	Attributes    any            `json:"attributes"`
+	Relationships map[string]any `json:"relationships,omitempty"`
 }
 
 // JSONAPIError represents a JSON:API error
@@ -180,15 +180,15 @@ type DeleteSecretsRequest struct {
 
 // SecretVersion is the metadata of a single backup version (no content).
 type SecretVersion struct {
-	ID                   string                 `json:"-"`
-	Action               string                 `json:"action"`
-	SizeBytes            int                    `json:"size_bytes"`
-	IsClientEncrypted    bool                   `json:"is_client_encrypted"`
-	EncryptionKeyVersion string                 `json:"encryption_key_version"`
-	KeyVersion           string                 `json:"key_version,omitempty"`
-	CreatedAt            string                 `json:"created_at"`
-	CreatedBy            *VersionActor          `json:"created_by,omitempty"`
-	Metadata             map[string]interface{} `json:"metadata,omitempty"`
+	ID                   string         `json:"-"`
+	Action               string         `json:"action"`
+	SizeBytes            int            `json:"size_bytes"`
+	IsClientEncrypted    bool           `json:"is_client_encrypted"`
+	EncryptionKeyVersion string         `json:"encryption_key_version"`
+	KeyVersion           string         `json:"key_version,omitempty"`
+	CreatedAt            string         `json:"created_at"`
+	CreatedBy            *VersionActor  `json:"created_by,omitempty"`
+	Metadata             map[string]any `json:"metadata,omitempty"`
 	// Locked is true when this version is outside the organization plan's
 	// retention window: its metadata is still listed, but Get/Restore return
 	// ErrVersionLocked until the plan is upgraded. Older servers omit the field
@@ -307,7 +307,7 @@ type RetrieveParams struct {
 		Names  []string `json:"names,omitempty"`
 		Tags   []string `json:"tags,omitempty"`
 		Search string   `json:"search,omitempty"`
-	} `json:"filters,omitempty"`
+	} `json:"filters"`
 }
 
 // Options for API calls

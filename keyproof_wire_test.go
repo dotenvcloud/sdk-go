@@ -11,17 +11,17 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-func captureBody(t *testing.T, reply string, status int) (client *dotenv.Client, body func() map[string]interface{}, done func()) {
+func captureBody(t *testing.T, reply string, status int) (client *dotenv.Client, body func() map[string]any, done func()) {
 	t.Helper()
-	var captured map[string]interface{}
-	client, server := newSecretsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var captured map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &captured)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(reply))
 	})
-	return client, func() map[string]interface{} { return captured }, server.Close
+	return client, func() map[string]any { return captured }, server.Close
 }
 
 func TestStoreSecretsWithProofsSendsBothProofs(t *testing.T) {

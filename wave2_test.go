@@ -69,12 +69,12 @@ func TestClient_UsesShortRouteFormat(t *testing.T) {
 // F-17: SetTLSSkipVerify mutates the existing transport so a user-installed
 // wrapping RoundTripper survives.
 type wrappingRT struct {
-	calls int32
+	calls atomic.Int32
 	inner http.RoundTripper
 }
 
 func (w *wrappingRT) RoundTrip(r *http.Request) (*http.Response, error) {
-	atomic.AddInt32(&w.calls, 1)
+	w.calls.Add(1)
 	return w.inner.RoundTrip(r)
 }
 
@@ -108,7 +108,7 @@ func TestClient_SetTLSSkipVerify_PreservesWrapper(t *testing.T) {
 	)
 	_, resp, _ := client.Organizations.List(context.Background(), nil)
 	defer closeBody(resp)
-	assert.Greater(t, atomic.LoadInt32(&wrapper.calls), int32(0), "wrapper must still see the request")
+	assert.Greater(t, wrapper.calls.Load(), int32(0), "wrapper must still see the request")
 }
 
 // F-18: services pass an explicit resource type so 404 errors carry the

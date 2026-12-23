@@ -87,7 +87,7 @@ func (s *EnvironmentsService) Create(
 	u := fmt.Sprintf("/api/v1/%s/%s/%s/environments", s.client.organization, projectSlug, targetSlug)
 
 	// Flat body, matching the API's StoreEnvironmentApiRequest.
-	reqData := map[string]interface{}{
+	reqData := map[string]any{
 		fieldName: environment.Name,
 	}
 	if environment.Status != "" {
@@ -128,7 +128,7 @@ func (s *EnvironmentsService) Update(
 
 	// Flat body, matching the API's UpdateEnvironmentApiRequest. Only populated
 	// fields are sent so partial (PATCH) updates work.
-	reqData := map[string]interface{}{}
+	reqData := map[string]any{}
 	if environment.Name != "" {
 		reqData[fieldName] = environment.Name
 	}

@@ -17,10 +17,6 @@ const (
 	testAbilitySecretRead = "secret:read"
 )
 
-func apiKeysClient(server *httptest.Server) *dotenv.Client {
-	return dotenv.NewClient(dotenv.WithAPIKey("test-key"), dotenv.WithBaseURL(server.URL))
-}
-
 func TestAPIKeysService_List(t *testing.T) {
 	var gotPath, gotMethod string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +29,7 @@ func TestAPIKeysService_List(t *testing.T) {
 	}))
 	defer server.Close()
 
-	keys, resp, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	keys, resp, err := newTestClient(server).APIKeys.List(context.Background(), apiKeysOrg)
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -58,7 +54,7 @@ func TestAPIKeysService_Create(t *testing.T) {
 	}))
 	defer server.Close()
 
-	out, resp, err := apiKeysClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
+	out, resp, err := newTestClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
 		Name:      "CI key",
 		Abilities: []string{testAbilitySecretRead},
 	})
@@ -84,7 +80,7 @@ func TestAPIKeysService_Update(t *testing.T) {
 	}))
 	defer server.Close()
 
-	key, resp, err := apiKeysClient(server).APIKeys.Update(context.Background(), apiKeysOrg, "7", dotenv.APIKeyUpdateRequest{Name: "Renamed"})
+	key, resp, err := newTestClient(server).APIKeys.Update(context.Background(), apiKeysOrg, "7", dotenv.APIKeyUpdateRequest{Name: "Renamed"})
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -104,7 +100,7 @@ func TestAPIKeysService_Delete(t *testing.T) {
 	}))
 	defer server.Close()
 
-	resp, err := apiKeysClient(server).APIKeys.Delete(context.Background(), apiKeysOrg, "7")
+	resp, err := newTestClient(server).APIKeys.Delete(context.Background(), apiKeysOrg, "7")
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -125,7 +121,7 @@ func TestAPIKeysService_Rotate(t *testing.T) {
 	}))
 	defer server.Close()
 
-	out, resp, err := apiKeysClient(server).APIKeys.Rotate(context.Background(), apiKeysOrg, "7")
+	out, resp, err := newTestClient(server).APIKeys.Rotate(context.Background(), apiKeysOrg, "7")
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -146,7 +142,7 @@ func TestAPIKeysService_ErrorResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, resp, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	_, resp, err := newTestClient(server).APIKeys.List(context.Background(), apiKeysOrg)
 	closeBody(resp)
 	assert.Error(t, err)
 }

@@ -5,29 +5,18 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-func newEncVersionsTestClient(handler http.HandlerFunc) (*dotenv.Client, *httptest.Server) {
-	server := httptest.NewServer(handler)
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
-	return client, server
-}
-
 // Regression: secrets[].id is a STRING per the API contract — an int here 422s
 // every client rotation on strict servers.
 func TestRotateClientKeys_RequestShape(t *testing.T) {
 	var gotPath string
-	var gotBody map[string]interface{}
+	var gotBody map[string]any
 
-	client, server := newEncVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
@@ -53,11 +42,11 @@ func TestRotateClientKeys_RequestShape(t *testing.T) {
 	if gotPath != "/api/v1/test-org/myproj/secrets/rotate-client-keys" {
 		t.Errorf("path = %q", gotPath)
 	}
-	secrets, _ := gotBody["secrets"].([]interface{})
+	secrets, _ := gotBody["secrets"].([]any)
 	if len(secrets) != 1 {
 		t.Fatalf("secrets length = %d, want 1", len(secrets))
 	}
-	first, _ := secrets[0].(map[string]interface{})
+	first, _ := secrets[0].(map[string]any)
 	if id, ok := first["id"].(string); !ok || id != "42" {
 		t.Errorf("secrets[0].id = %v (%T), want string \"42\"", first["id"], first["id"])
 	}
@@ -72,7 +61,7 @@ func TestRotateClientKeys_RequestShape(t *testing.T) {
 }
 
 func TestGetKeyHistory_ParsesDescriptors(t *testing.T) {
-	client, server := newEncVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/test-org/myproj/encryption-key/history" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -103,8 +92,8 @@ func TestGetKeyHistory_ParsesDescriptors(t *testing.T) {
 }
 
 func TestRotateEncryptionKey_ParsesEnvelopeAndSendsPolicy(t *testing.T) {
-	var gotBody map[string]interface{}
-	client, server := newEncVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var gotBody map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/test-org/myproj/encryption-key/rotate" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -134,7 +123,7 @@ func TestRotateEncryptionKey_ParsesEnvelopeAndSendsPolicy(t *testing.T) {
 
 func TestPendingAndSubmitReencrypt_Loop(t *testing.T) {
 	step := 0
-	client, server := newEncVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/test-org/myproj/secrets/re-encrypt-history/pending":

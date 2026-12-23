@@ -50,16 +50,16 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 	}
 
 	key := new(EncryptionKey)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
+	if data, ok := apiResp.Data.(map[string]any); ok {
+		if attrs, ok := data["attributes"].(map[string]any); ok {
 			// The key descriptor is a JSON string inside the content field.
 			if content, ok := attrs["content"].(string); ok {
-				var contentData map[string]interface{}
+				var contentData map[string]any
 				if err := json.Unmarshal([]byte(content), &contentData); err != nil {
 					return nil, resp, fmt.Errorf("failed to parse encryption key content: %w", err)
 				}
 
-				if keyData, ok := contentData["key"].(map[string]interface{}); ok {
+				if keyData, ok := contentData["key"].(map[string]any); ok {
 					applyKeyDescriptor(key, keyData)
 				}
 			}
@@ -74,7 +74,7 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 	return key, resp, nil
 }
 
-func applyKeyDescriptor(key *EncryptionKey, keyData map[string]interface{}) {
+func applyKeyDescriptor(key *EncryptionKey, keyData map[string]any) {
 	if managed, ok := keyData["managed"].(string); ok {
 		key.Managed = managed
 		key.IsClientManaged = managed == "client"
@@ -132,7 +132,7 @@ func (s *EncryptionService) RotateEncryptionKey(
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key/rotate", s.client.organization, project)
 
-	var body interface{}
+	var body any
 	if opts != nil {
 		body = opts
 	}
@@ -209,7 +209,7 @@ func (s *EncryptionService) ListPendingReencrypt(
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history/pending", s.client.organization, project)
 
-	body := map[string]interface{}{}
+	body := map[string]any{}
 	if limit > 0 {
 		body["limit"] = limit
 	}
@@ -253,7 +253,7 @@ func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history", s.client.organization, project)
 
-	body := map[string]interface{}{
+	body := map[string]any{
 		"versions":  versions,
 		"key_proof": proofs.Legacy,
 	}

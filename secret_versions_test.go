@@ -5,27 +5,16 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-func newVersionsTestClient(handler http.HandlerFunc) (*dotenv.Client, *httptest.Server) {
-	server := httptest.NewServer(handler)
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
-	return client, server
-}
-
 func TestSecretVersionsList_RequestShapeAndParsing(t *testing.T) {
 	var gotPath, gotMethod string
-	var gotBody map[string]interface{}
+	var gotBody map[string]any
 
-	client, server := newVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotMethod = r.Method
 		raw, _ := io.ReadAll(r.Body)
@@ -71,7 +60,7 @@ func TestSecretVersionsList_RequestShapeAndParsing(t *testing.T) {
 }
 
 func TestSecretVersionsGet_ParsesContentAndKey(t *testing.T) {
-	client, server := newVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/test-org/secrets/versions/9" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -98,8 +87,8 @@ func TestSecretVersionsGet_ParsesContentAndKey(t *testing.T) {
 
 func TestSecretVersionsRestore_SendsBody(t *testing.T) {
 	var gotPath string
-	var gotBody map[string]interface{}
-	client, server := newVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var gotBody map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
@@ -128,7 +117,7 @@ func TestSecretVersionsRestore_SendsBody(t *testing.T) {
 }
 
 func TestSecretVersionsPurge_ReturnsCount(t *testing.T) {
-	client, server := newVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/test-org/secrets/versions/purge" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
@@ -151,8 +140,8 @@ func TestSecretVersionsPurge_ReturnsCount(t *testing.T) {
 }
 
 func TestStoreSecretsWithOptions_SendsNoBackup(t *testing.T) {
-	var gotBody map[string]interface{}
-	client, server := newVersionsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var gotBody map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
 		w.Header().Set("Content-Type", "application/json")

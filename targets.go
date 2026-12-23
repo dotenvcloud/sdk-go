@@ -78,7 +78,7 @@ func (s *TargetsService) Create(ctx context.Context, projectSlug string, target 
 	u := fmt.Sprintf("/api/v1/%s/%s/targets", s.client.organization, projectSlug)
 
 	// Flat body, matching the API's StoreTargetApiRequest.
-	reqData := map[string]interface{}{
+	reqData := map[string]any{
 		fieldName: target.Name,
 	}
 	if target.Description != "" {
@@ -114,7 +114,7 @@ func (s *TargetsService) Update(ctx context.Context, projectSlug, targetSlug str
 
 	// Flat body, matching the API's UpdateTargetApiRequest. Only populated
 	// fields are sent so partial (PATCH) updates work.
-	reqData := map[string]interface{}{}
+	reqData := map[string]any{}
 	if target.Name != "" {
 		reqData[fieldName] = target.Name
 	}

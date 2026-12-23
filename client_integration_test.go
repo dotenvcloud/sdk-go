@@ -44,7 +44,7 @@ func TestIntegration_FullWorkflow(t *testing.T) {
 	server := createIntegrationServer(t, ciphertext)
 	defer server.Close()
 
-	client := newIntegrationClient(server)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgULID))
 	ctx := context.Background()
 
 	orgs, resp, err := client.Organizations.List(ctx, nil)
@@ -93,7 +93,7 @@ func TestIntegration_ConcurrentRequests(t *testing.T) {
 	server := createIntegrationServer(t, "")
 	defer server.Close()
 
-	client := newIntegrationClient(server)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgULID))
 	ctx := context.Background()
 
 	var wg sync.WaitGroup
@@ -121,7 +121,7 @@ func TestIntegration_Pagination(t *testing.T) {
 	server := createPaginationServer(t)
 	defer server.Close()
 
-	client := newIntegrationClient(server)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgULID))
 	ctx := context.Background()
 
 	opts := &dotenv.ListOptions{Page: 1, PerPage: testIntegrationPerPage}
@@ -222,27 +222,19 @@ func TestIntegration_Timeout(t *testing.T) {
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
-func newIntegrationClient(server *httptest.Server) *dotenv.Client {
-	return dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization(testOrgULID),
-	)
+func integrationResource(resourceType, id string, attributes map[string]any) map[string]any {
+	return map[string]any{testKeyType: resourceType, "id": id, testKeyAttributes: attributes}
 }
 
-func integrationResource(resourceType, id string, attributes map[string]interface{}) map[string]interface{} {
-	return map[string]interface{}{testKeyType: resourceType, "id": id, testKeyAttributes: attributes}
-}
-
-func integrationProject(n int) map[string]interface{} {
-	return integrationResource("projects", fmt.Sprintf("proj-%d", n), map[string]interface{}{
+func integrationProject(n int) map[string]any {
+	return integrationResource("projects", fmt.Sprintf("proj-%d", n), map[string]any{
 		testKeyName: fmt.Sprintf("Project %d", n),
 		testKeySlug: fmt.Sprintf("project-%d", n),
 	})
 }
 
-func integrationOrganization() map[string]interface{} {
-	return integrationResource(testTypeOrganizations, testOrgID, map[string]interface{}{
+func integrationOrganization() map[string]any {
+	return integrationResource(testTypeOrganizations, testOrgID, map[string]any{
 		"ulid":      testOrgULID,
 		testKeyName: testOrgName,
 		testKeySlug: testOrgSlug,
@@ -258,38 +250,38 @@ func createIntegrationServer(t *testing.T, ciphertext string) *httptest.Server {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/organizations", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, map[string]interface{}{testKeyData: []interface{}{integrationOrganization()}})
+		writeJSON(t, w, map[string]any{testKeyData: []any{integrationOrganization()}})
 	})
 	mux.HandleFunc("GET /api/v1/organizations/"+testOrgSlug, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, map[string]interface{}{testKeyData: integrationOrganization()})
+		writeJSON(t, w, map[string]any{testKeyData: integrationOrganization()})
 	})
 	mux.HandleFunc("GET "+orgPrefix+"/projects", func(w http.ResponseWriter, _ *http.Request) {
-		first := integrationResource("projects", "proj-1", map[string]interface{}{testKeySlug: testIntegrationProject})
-		writeJSON(t, w, map[string]interface{}{testKeyData: []interface{}{first, integrationProject(2)}})
+		first := integrationResource("projects", "proj-1", map[string]any{testKeySlug: testIntegrationProject})
+		writeJSON(t, w, map[string]any{testKeyData: []any{first, integrationProject(2)}})
 	})
 	mux.HandleFunc("GET "+projectPrefix, func(w http.ResponseWriter, _ *http.Request) {
-		data := integrationResource("projects", "proj-1", map[string]interface{}{testKeySlug: testIntegrationProject})
-		writeJSON(t, w, map[string]interface{}{testKeyData: data})
+		data := integrationResource("projects", "proj-1", map[string]any{testKeySlug: testIntegrationProject})
+		writeJSON(t, w, map[string]any{testKeyData: data})
 	})
 	mux.HandleFunc("GET "+projectPrefix+"/"+testIntegrationTarget+"/environments", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, map[string]interface{}{testKeyData: []interface{}{
-			integrationResource("environments", "env-1", map[string]interface{}{testKeySlug: testIntegrationEnv}),
-			integrationResource("environments", "env-2", map[string]interface{}{testKeySlug: "worker"}),
+		writeJSON(t, w, map[string]any{testKeyData: []any{
+			integrationResource("environments", "env-1", map[string]any{testKeySlug: testIntegrationEnv}),
+			integrationResource("environments", "env-2", map[string]any{testKeySlug: "worker"}),
 		}})
 	})
 	mux.HandleFunc("GET "+projectPrefix+"/encryption-key", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, map[string]interface{}{
-			testKeyData: integrationResource("encryption_keys", "key-1", map[string]interface{}{testFieldContent: keyContent}),
+		writeJSON(t, w, map[string]any{
+			testKeyData: integrationResource("encryption_keys", "key-1", map[string]any{testFieldContent: keyContent}),
 		})
 	})
 	secretsPath := projectPrefix + "/" + testIntegrationTarget + "/" + testIntegrationEnv + "/secrets"
 	mux.HandleFunc("GET "+secretsPath, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(t, w, map[string]interface{}{testKeyData: map[string]interface{}{
-			testKeyType: "secrets",
-			testKeyAttributes: map[string]interface{}{
+		writeJSON(t, w, map[string]any{testKeyData: map[string]any{
+			testKeyType: testTypeSecrets,
+			testKeyAttributes: map[string]any{
 				testKeyEncrypted: true,
-				"levels": map[string]interface{}{
-					testIntegrationEnv: map[string]interface{}{testKeyEncrypted: true, testFieldContent: ciphertext},
+				"levels": map[string]any{
+					testIntegrationEnv: map[string]any{testKeyEncrypted: true, testFieldContent: ciphertext},
 				},
 			},
 		}})
@@ -311,11 +303,11 @@ func createPaginationServer(t *testing.T) *httptest.Server {
 			perPage = testIntegrationTotal
 		}
 
-		data := []interface{}{}
+		data := []any{}
 		for n := (page-1)*perPage + 1; n <= min(page*perPage, testIntegrationTotal); n++ {
 			data = append(data, integrationProject(n))
 		}
-		writeJSON(t, w, map[string]interface{}{testKeyData: data})
+		writeJSON(t, w, map[string]any{testKeyData: data})
 	})
 
 	return httptest.NewServer(contentTypeJSON(mux))

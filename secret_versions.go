@@ -42,7 +42,7 @@ func (s *SecretVersionsService) List(
 	ctx = withDeepestResource(ctx, project, target, environment)
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions", s.client.organization)
 
-	body := map[string]interface{}{"project": project}
+	body := map[string]any{"project": project}
 	if target != "" {
 		body["target"] = target
 	}
@@ -115,7 +115,7 @@ func (s *SecretVersionsService) Restore(ctx context.Context, versionID string, r
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s/restore", s.client.organization, versionID)
 
-	var body interface{}
+	var body any
 	if req != nil {
 		body = req
 	}

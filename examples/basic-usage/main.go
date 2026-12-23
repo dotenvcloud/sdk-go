@@ -121,8 +121,7 @@ func showErrorHandling(ctx context.Context, client *dotenv.Client) {
 	case dotenv.IsUnauthorized(err):
 		fmt.Println("Unauthorized - check your API key")
 	case dotenv.IsRateLimited(err):
-		var rateLimitErr *dotenv.ErrRateLimited
-		if errors.As(err, &rateLimitErr) {
+		if rateLimitErr, ok := errors.AsType[*dotenv.ErrRateLimited](err); ok {
 			fmt.Printf("Rate limited - retry after %d seconds\n", rateLimitErr.RetryAfter)
 		}
 	default:

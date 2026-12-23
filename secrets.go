@@ -84,9 +84,9 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 
 	// Parse secrets from structured response
 	secrets := make(map[string]string)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
+	if data, ok := apiResp.Data.(map[string]any); ok {
 		// Handle grouped or merged response structure
-		if secretsData, ok := data["secrets"].(map[string]interface{}); ok {
+		if secretsData, ok := data["secrets"].(map[string]any); ok {
 			for k, v := range secretsData {
 				if str, ok := v.(string); ok {
 					secrets[k] = str

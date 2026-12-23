@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -80,26 +81,14 @@ func shouldRetry(req *http.Request, resp *http.Response, err error, config Retry
 	}
 
 	// Check if method is retryable
-	methodRetryable := false
-	for _, method := range config.RetryableHTTPMethods {
-		if req.Method == method {
-			methodRetryable = true
-			break
-		}
-	}
+	methodRetryable := slices.Contains(config.RetryableHTTPMethods, req.Method)
 
 	if !methodRetryable {
 		return false
 	}
 
 	// Check if status code is retryable
-	for _, code := range config.RetryableStatusCodes {
-		if resp.StatusCode == code {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(config.RetryableStatusCodes, resp.StatusCode)
 }
 
 // calculateWaitTime calculates exponential backoff with jitter

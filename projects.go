@@ -77,7 +77,7 @@ func (s *ProjectsService) Create(ctx context.Context, project *Project, opts *Pr
 	u := fmt.Sprintf("/api/v1/%s/projects", s.client.organization)
 
 	// Flat body, matching the API's StoreProjectApiRequest.
-	reqData := map[string]interface{}{
+	reqData := map[string]any{
 		fieldName: project.Name,
 	}
 	if project.Description != "" {
@@ -136,7 +136,7 @@ func (s *ProjectsService) Update(ctx context.Context, projectSlug string, projec
 
 	// Flat body, matching the API's UpdateProjectApiRequest. Only populated
 	// fields are sent so partial (PATCH) updates work.
-	reqData := map[string]interface{}{}
+	reqData := map[string]any{}
 	if project.Name != "" {
 		reqData[fieldName] = project.Name
 	}

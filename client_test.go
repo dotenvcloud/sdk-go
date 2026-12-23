@@ -73,7 +73,7 @@ func TestClient_Organizations_List(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(dotenv.WithAPIKey(testAPIKey), dotenv.WithBaseURL(server.URL))
+	client := newTestClient(server)
 
 	orgs, resp, err := client.Organizations.List(context.Background(), nil)
 	defer closeBody(resp)
@@ -111,11 +111,7 @@ func TestClient_Projects_List(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	projects, resp, err := client.Projects.List(context.Background(), nil)
 	defer closeBody(resp)
@@ -157,11 +153,7 @@ func TestClient_Secrets_GetProjectSecrets(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	secretsResp, resp, err := client.Secrets.GetProjectSecrets(context.Background(), "my-project", "production", "web")
 	defer closeBody(resp)
@@ -200,11 +192,7 @@ func TestClient_Encryption_GetKey(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	key, resp, err := client.Encryption.GetEncryptionKey(context.Background(), "my-project")
 	defer closeBody(resp)
@@ -226,13 +214,13 @@ func TestClient_RetryLogic(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		resp := dotenv.JSONAPIResponse{
-			Data: []interface{}{},
+			Data: []any{},
 		}
 		writeJSON(t, w, resp)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(dotenv.WithAPIKey(testAPIKey), dotenv.WithBaseURL(server.URL))
+	client := newTestClient(server)
 
 	_, resp, err := client.Organizations.List(context.Background(), nil)
 	defer closeBody(resp)
@@ -249,10 +237,7 @@ func TestClient_RateLimiting(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-	)
+	client := newTestClient(server)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -286,11 +271,7 @@ func TestClient_NotFound(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	_, resp, err := client.Projects.Get(context.Background(), "non-existent")
 	defer closeBody(resp)

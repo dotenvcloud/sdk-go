@@ -22,7 +22,7 @@ const (
 	testCancelClientID    = "client"
 )
 
-func newOAuthServer(t *testing.T, path string, status int, response interface{}, checkBody func(r *http.Request)) *httptest.Server {
+func newOAuthServer(t *testing.T, path string, status int, response any, checkBody func(r *http.Request)) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, path, r.URL.Path)
@@ -38,7 +38,7 @@ func newOAuthServer(t *testing.T, path string, status int, response interface{},
 	}))
 }
 
-func decodeOAuthBody(t *testing.T, r *http.Request, v interface{}) {
+func decodeOAuthBody(t *testing.T, r *http.Request, v any) {
 	t.Helper()
 	assert.NoError(t, json.NewDecoder(r.Body).Decode(v))
 }
@@ -123,7 +123,7 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var response interface{}
+			var response any
 			if tt.mockResponse != nil {
 				response = tt.mockResponse
 			}
@@ -200,7 +200,7 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var response interface{}
+			var response any
 			if tt.mockResponse != nil {
 				response = tt.mockResponse
 			}

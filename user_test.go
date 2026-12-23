@@ -38,7 +38,7 @@ type testUserAttributes struct {
 }
 
 func userResponse(user *dotenv.User, orgs []dotenv.UserOrganization) dotenv.JSONAPIResponse {
-	included := make([]interface{}, 0, len(orgs))
+	included := make([]any, 0, len(orgs))
 	relationships := make([]testResourceID, 0, len(orgs))
 	for _, org := range orgs {
 		included = append(included, dotenv.JSONAPIData{
@@ -60,7 +60,7 @@ func userResponse(user *dotenv.User, orgs []dotenv.UserOrganization) dotenv.JSON
 				CreatedAt:  user.CreatedAt,
 				UpdatedAt:  user.UpdatedAt,
 			},
-			Relationships: map[string]interface{}{
+			Relationships: map[string]any{
 				testTypeOrganizations: testRelationship{Data: relationships},
 			},
 		},

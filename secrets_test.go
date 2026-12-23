@@ -5,27 +5,14 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
-
-	dotenv "github.com/dotenvcloud/sdk-go"
 )
-
-func newSecretsTestClient(handler http.HandlerFunc) (*dotenv.Client, *httptest.Server) {
-	server := httptest.NewServer(handler)
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
-	return client, server
-}
 
 func TestStoreSecrets_RequestShape(t *testing.T) {
 	var gotPath, gotMethod string
-	var gotBody map[string]interface{}
+	var gotBody map[string]any
 
-	client, server := newSecretsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotMethod = r.Method
 		raw, _ := io.ReadAll(r.Body)
@@ -50,7 +37,7 @@ func TestStoreSecrets_RequestShape(t *testing.T) {
 		t.Errorf("path = %q, want /api/v1/test-org/secrets/store", gotPath)
 	}
 	for k, want := range map[string]string{
-		"project": testProject, "target": testTarget, "environment": "web", testFieldContent: "CIPHERTEXT", "key_proof": "PROOF123",
+		testFieldProject: testProject, "target": testTarget, "environment": "web", testFieldContent: "CIPHERTEXT", "key_proof": "PROOF123",
 	} {
 		if got, _ := gotBody[k].(string); got != want {
 			t.Errorf("body[%q] = %q, want %q", k, got, want)
@@ -59,8 +46,8 @@ func TestStoreSecrets_RequestShape(t *testing.T) {
 }
 
 func TestStoreSecrets_ProjectLevelOmitsEmpty(t *testing.T) {
-	var gotBody map[string]interface{}
-	client, server := newSecretsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var gotBody map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &gotBody)
 		_, _ = w.Write([]byte(`{}`))
@@ -85,9 +72,9 @@ func TestStoreSecrets_ProjectLevelOmitsEmpty(t *testing.T) {
 
 func TestDeleteSecretLevel_RequestShape(t *testing.T) {
 	var gotPath, gotMethod string
-	var gotBody map[string]interface{}
+	var gotBody map[string]any
 
-	client, server := newSecretsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotMethod = r.Method
 		raw, _ := io.ReadAll(r.Body)

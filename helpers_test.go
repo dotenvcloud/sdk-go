@@ -39,9 +39,12 @@ const (
 	testHistoryKeep      = "keep"
 	testFieldContent     = "content"
 	testManagedClient    = "client"
+	testTypeSecrets      = "secrets"
+	testLevelProject     = "project"
+	testFieldProject     = "project"
 )
 
-func writeJSON(t testing.TB, w http.ResponseWriter, v interface{}) {
+func writeJSON(t testing.TB, w http.ResponseWriter, v any) {
 	t.Helper()
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		t.Errorf("encode response: %v", err)
@@ -72,9 +75,12 @@ func closeBody(resp *http.Response) {
 	}
 }
 
-func newTestClient(server *httptest.Server) *dotenv.Client {
-	return dotenv.NewClient(
-		dotenv.WithAPIKey(testAPIKey),
-		dotenv.WithBaseURL(server.URL),
-	)
+func newTestClient(server *httptest.Server, opts ...dotenv.ClientOption) *dotenv.Client {
+	base := []dotenv.ClientOption{dotenv.WithAPIKey(testAPIKey), dotenv.WithBaseURL(server.URL)}
+	return dotenv.NewClient(append(base, opts...)...)
+}
+
+func newOrgTestServer(handler http.HandlerFunc) (*dotenv.Client, *httptest.Server) {
+	server := httptest.NewServer(handler)
+	return newTestClient(server, dotenv.WithOrganization(testOrgSlug)), server
 }

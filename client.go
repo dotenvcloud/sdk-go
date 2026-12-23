@@ -223,7 +223,7 @@ func NewClientWithAPIKey(apiKey string, opts ...ClientOption) *Client {
 }
 
 // NewRequest creates an API request
-func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body interface{}) (*http.Request, error) {
+func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body any) (*http.Request, error) {
 	u, err := c.baseURL.Parse(urlStr)
 	if err != nil {
 		return nil, err
@@ -288,7 +288,7 @@ func (c *Client) signTelemetry(req *http.Request, body []byte) {
 }
 
 // Do executes an API request
-func (c *Client) Do(ctx context.Context, req *http.Request, v interface{}) (*http.Response, error) {
+func (c *Client) Do(ctx context.Context, req *http.Request, v any) (*http.Response, error) {
 	// Apply retry logic
 	resp, err := c.doWithRetry(ctx, req)
 	if err != nil {
