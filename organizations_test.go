@@ -15,6 +15,64 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
+const (
+	testOrganizationsPath = "/api/v1/organizations"
+	testPlanFree          = "free"
+	testOrgPathFormat     = "/api/v1/organizations/%s"
+
+	testCaseUnauthorized          = "unauthorized"
+	testCaseNotFound              = "not found"
+	testCaseForbiddenNoPermission = "forbidden - no permission"
+)
+
+func newTestOrg(id, ulid, name, slug, plan string) *dotenv.Organization {
+	now := time.Now().UTC().Round(time.Second)
+	return &dotenv.Organization{
+		ID:        id,
+		ULID:      ulid,
+		Name:      name,
+		Slug:      slug,
+		Status:    testStatusActive,
+		PlanName:  plan,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+}
+
+func orgResource(org *dotenv.Organization) dotenv.JSONAPIData {
+	return dotenv.JSONAPIData{Type: testTypeOrganizations, ID: org.ID, Attributes: org}
+}
+
+func newOrgServer(t *testing.T, method, path string, status int, data any, checkRequest func(*http.Request)) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, path, r.URL.Path)
+		assert.Equal(t, method, r.Method)
+		if checkRequest != nil {
+			checkRequest(r)
+		}
+
+		w.Header().Set("Content-Type", testContentType)
+		w.WriteHeader(status)
+
+		switch {
+		case status >= http.StatusBadRequest:
+			writeAPIError(t, w, status)
+		case data != nil:
+			writeJSON(t, w, dotenv.JSONAPIResponse{Data: data})
+		}
+	}))
+}
+
+func assertOrgError(t *testing.T, err error, org *dotenv.Organization, checkError func(t *testing.T, err error)) {
+	t.Helper()
+	assert.Error(t, err)
+	assert.Nil(t, org)
+	if checkError != nil {
+		checkError(t, err)
+	}
+}
+
 func TestOrganizationsService_List(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -26,38 +84,18 @@ func TestOrganizationsService_List(t *testing.T) {
 		{
 			name: "successful organizations retrieval",
 			mockOrgs: []*dotenv.Organization{
-				{
-					ID:        "org-123",
-					ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY1",
-					Name:      "Test Organization",
-					Slug:      "test-org",
-					Status:    "active",
-					PlanName:  "pro",
-					CreatedAt: time.Now().UTC().Round(time.Second),
-					UpdatedAt: time.Now().UTC().Round(time.Second),
-				},
-				{
-					ID:        "org-456",
-					ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY2",
-					Name:      "Another Organization",
-					Slug:      "another-org",
-					Status:    "active",
-					PlanName:  "enterprise",
-					CreatedAt: time.Now().UTC().Round(time.Second),
-					UpdatedAt: time.Now().UTC().Round(time.Second),
-				},
+				newTestOrg(testOrgID, testOrgULID, testOrgName, testOrgSlug, testPlanPro),
+				newTestOrg(testOtherOrgID, "01HQNWK1XQXQY1XQXQY1XQXQY2", "Another Organization", testOtherOrgSlug, "enterprise"),
 			},
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
 			name:           "empty organizations list",
 			mockOrgs:       []*dotenv.Organization{},
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
-			name:           "unauthorized",
+			name:           testCaseUnauthorized,
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -76,58 +114,19 @@ func TestOrganizationsService_List(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/v1/organizations", r.URL.Path)
-				assert.Equal(t, "GET", r.Method)
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockOrgs != nil && tt.mockStatusCode == http.StatusOK {
-					// Create JSON:API response
-					data := make([]interface{}, 0, len(tt.mockOrgs))
-					for _, org := range tt.mockOrgs {
-						data = append(data, map[string]interface{}{
-							"type": "organizations",
-							"id":   org.ID,
-							"attributes": map[string]interface{}{
-								"ulid":       org.ULID,
-								"name":       org.Name,
-								"slug":       org.Slug,
-								"status":     org.Status,
-								"plan_name":  org.PlanName,
-								"created_at": org.CreatedAt,
-								"updated_at": org.UpdatedAt,
-							},
-						})
-					}
-
-					response := dotenv.JSONAPIResponse{
-						Data: data,
-					}
-					json.NewEncoder(w).Encode(response)
-				} else if tt.mockStatusCode >= 400 {
-					// Send error response
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
+			var data any
+			if tt.mockOrgs != nil {
+				resources := make([]dotenv.JSONAPIData, 0, len(tt.mockOrgs))
+				for _, org := range tt.mockOrgs {
+					resources = append(resources, orgResource(org))
 				}
-			}))
+				data = resources
+			}
+			server := newOrgServer(t, http.MethodGet, testOrganizationsPath, tt.mockStatusCode, data, nil)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			orgs, resp, err := client.Organizations.List(context.Background(), nil)
+			orgs, resp, err := newTestClient(server).Organizations.List(context.Background(), nil)
+			defer closeBody(resp)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -135,36 +134,27 @@ func TestOrganizationsService_List(t *testing.T) {
 				if tt.checkError != nil {
 					tt.checkError(t, err)
 				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, orgs)
-				require.NotNil(t, resp)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, orgs)
+			require.NotNil(t, resp)
 
-				assert.Equal(t, len(tt.mockOrgs), len(orgs))
-				for i, org := range orgs {
-					assert.Equal(t, tt.mockOrgs[i].ID, org.ID)
-					assert.Equal(t, tt.mockOrgs[i].ULID, org.ULID)
-					assert.Equal(t, tt.mockOrgs[i].Name, org.Name)
-					assert.Equal(t, tt.mockOrgs[i].Slug, org.Slug)
-					assert.Equal(t, tt.mockOrgs[i].Status, org.Status)
-					assert.Equal(t, tt.mockOrgs[i].PlanName, org.PlanName)
-				}
+			assert.Equal(t, len(tt.mockOrgs), len(orgs))
+			for i, org := range orgs {
+				assert.Equal(t, tt.mockOrgs[i].ID, org.ID)
+				assert.Equal(t, tt.mockOrgs[i].ULID, org.ULID)
+				assert.Equal(t, tt.mockOrgs[i].Name, org.Name)
+				assert.Equal(t, tt.mockOrgs[i].Slug, org.Slug)
+				assert.Equal(t, tt.mockOrgs[i].Status, org.Status)
+				assert.Equal(t, tt.mockOrgs[i].PlanName, org.PlanName)
 			}
 		})
 	}
 }
 
 func TestOrganizationsService_Get(t *testing.T) {
-	mockOrg := &dotenv.Organization{
-		ID:        "org-123",
-		ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY1",
-		Name:      "Test Organization",
-		Slug:      "test-org",
-		Status:    "active",
-		PlanName:  "pro",
-		CreatedAt: time.Now().UTC().Round(time.Second),
-		UpdatedAt: time.Now().UTC().Round(time.Second),
-	}
+	mockOrg := newTestOrg(testOrgID, testOrgULID, testOrgName, testOrgSlug, testPlanPro)
 
 	tests := []struct {
 		name           string
@@ -176,14 +166,13 @@ func TestOrganizationsService_Get(t *testing.T) {
 	}{
 		{
 			name:           "successful get",
-			slug:           "test-org",
+			slug:           testOrgSlug,
 			mockOrg:        mockOrg,
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
-			name:           "not found",
-			slug:           "non-existent",
+			name:           testCaseNotFound,
+			slug:           testMissingSlug,
 			mockStatusCode: http.StatusNotFound,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -191,8 +180,8 @@ func TestOrganizationsService_Get(t *testing.T) {
 			},
 		},
 		{
-			name:           "unauthorized",
-			slug:           "test-org",
+			name:           testCaseUnauthorized,
+			slug:           testOrgSlug,
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -203,72 +192,34 @@ func TestOrganizationsService_Get(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, fmt.Sprintf("/api/v1/organizations/%s", tt.slug), r.URL.Path)
-				assert.Equal(t, "GET", r.Method)
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockOrg != nil && tt.mockStatusCode == http.StatusOK {
-					response := dotenv.JSONAPIResponse{
-						Data: map[string]interface{}{
-							"type": "organizations",
-							"id":   tt.mockOrg.ID,
-							"attributes": map[string]interface{}{
-								"ulid":       tt.mockOrg.ULID,
-								"name":       tt.mockOrg.Name,
-								"slug":       tt.mockOrg.Slug,
-								"status":     tt.mockOrg.Status,
-								"plan_name":  tt.mockOrg.PlanName,
-								"created_at": tt.mockOrg.CreatedAt,
-								"updated_at": tt.mockOrg.UpdatedAt,
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(response)
-				} else if tt.mockStatusCode >= 400 {
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
-				}
-			}))
+			var data any
+			if tt.mockOrg != nil {
+				data = orgResource(tt.mockOrg)
+			}
+			server := newOrgServer(t, http.MethodGet, fmt.Sprintf(testOrgPathFormat, tt.slug), tt.mockStatusCode, data, nil)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			org, resp, err := client.Organizations.Get(context.Background(), tt.slug)
+			org, resp, err := newTestClient(server).Organizations.Get(context.Background(), tt.slug)
+			defer closeBody(resp)
 
 			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, org)
-				if tt.checkError != nil {
-					tt.checkError(t, err)
-				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, org)
-				require.NotNil(t, resp)
-
-				assert.Equal(t, tt.mockOrg.ID, org.ID)
-				assert.Equal(t, tt.mockOrg.Name, org.Name)
-				assert.Equal(t, tt.mockOrg.Slug, org.Slug)
+				assertOrgError(t, err, org, tt.checkError)
+				return
 			}
+			require.NoError(t, err)
+			require.NotNil(t, org)
+			require.NotNil(t, resp)
+
+			assert.Equal(t, tt.mockOrg.ID, org.ID)
+			assert.Equal(t, tt.mockOrg.Name, org.Name)
+			assert.Equal(t, tt.mockOrg.Slug, org.Slug)
 		})
 	}
 }
 
 func TestOrganizationsService_Create(t *testing.T) {
+	const newOrgName, newOrgSlug, autoSlugName = "New Organization", "new-org", "Auto Slug Organization"
+
 	tests := []struct {
 		name           string
 		createReq      *dotenv.OrganizationCreateRequest
@@ -278,48 +229,20 @@ func TestOrganizationsService_Create(t *testing.T) {
 		checkError     func(t *testing.T, err error)
 	}{
 		{
-			name: "successful create",
-			createReq: &dotenv.OrganizationCreateRequest{
-				Name: "New Organization",
-				Slug: "new-org",
-			},
-			mockOrg: &dotenv.Organization{
-				ID:        "org-789",
-				ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY3",
-				Name:      "New Organization",
-				Slug:      "new-org",
-				Status:    "active",
-				PlanName:  "free",
-				CreatedAt: time.Now().UTC().Round(time.Second),
-				UpdatedAt: time.Now().UTC().Round(time.Second),
-			},
+			name:           "successful create",
+			createReq:      &dotenv.OrganizationCreateRequest{Name: newOrgName, Slug: newOrgSlug},
+			mockOrg:        newTestOrg("org-789", "01HQNWK1XQXQY1XQXQY1XQXQY3", newOrgName, newOrgSlug, testPlanFree),
 			mockStatusCode: http.StatusCreated,
-			wantErr:        false,
 		},
 		{
-			name: "create without slug",
-			createReq: &dotenv.OrganizationCreateRequest{
-				Name: "Auto Slug Organization",
-			},
-			mockOrg: &dotenv.Organization{
-				ID:        "org-890",
-				ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY4",
-				Name:      "Auto Slug Organization",
-				Slug:      "auto-slug-organization",
-				Status:    "active",
-				PlanName:  "free",
-				CreatedAt: time.Now().UTC().Round(time.Second),
-				UpdatedAt: time.Now().UTC().Round(time.Second),
-			},
+			name:           "create without slug",
+			createReq:      &dotenv.OrganizationCreateRequest{Name: autoSlugName},
+			mockOrg:        newTestOrg("org-890", "01HQNWK1XQXQY1XQXQY1XQXQY4", autoSlugName, "auto-slug-organization", testPlanFree),
 			mockStatusCode: http.StatusCreated,
-			wantErr:        false,
 		},
 		{
-			name: "conflict - duplicate slug",
-			createReq: &dotenv.OrganizationCreateRequest{
-				Name: "Duplicate Org",
-				Slug: "existing-org",
-			},
+			name:           "conflict - duplicate slug",
+			createReq:      &dotenv.OrganizationCreateRequest{Name: "Duplicate Org", Slug: "existing-org"},
 			mockStatusCode: http.StatusConflict,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -327,10 +250,8 @@ func TestOrganizationsService_Create(t *testing.T) {
 			},
 		},
 		{
-			name: "unauthorized - no permission to create",
-			createReq: &dotenv.OrganizationCreateRequest{
-				Name: "No Permission Org",
-			},
+			name:           "unauthorized - no permission to create",
+			createReq:      &dotenv.OrganizationCreateRequest{Name: "No Permission Org"},
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -341,76 +262,35 @@ func TestOrganizationsService_Create(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/v1/organizations", r.URL.Path)
-				assert.Equal(t, "POST", r.Method)
-
-				// Verify request body
+			var data any
+			if tt.mockOrg != nil {
+				data = orgResource(tt.mockOrg)
+			}
+			checkRequest := func(r *http.Request) {
 				var reqBody dotenv.OrganizationCreateRequest
-				err := json.NewDecoder(r.Body).Decode(&reqBody)
-				require.NoError(t, err)
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&reqBody))
 				assert.Equal(t, tt.createReq.Name, reqBody.Name)
 				if tt.createReq.Slug != "" {
 					assert.Equal(t, tt.createReq.Slug, reqBody.Slug)
 				}
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockOrg != nil && tt.mockStatusCode == http.StatusCreated {
-					response := dotenv.JSONAPIResponse{
-						Data: map[string]interface{}{
-							"type": "organizations",
-							"id":   tt.mockOrg.ID,
-							"attributes": map[string]interface{}{
-								"ulid":       tt.mockOrg.ULID,
-								"name":       tt.mockOrg.Name,
-								"slug":       tt.mockOrg.Slug,
-								"status":     tt.mockOrg.Status,
-								"plan_name":  tt.mockOrg.PlanName,
-								"created_at": tt.mockOrg.CreatedAt,
-								"updated_at": tt.mockOrg.UpdatedAt,
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(response)
-				} else if tt.mockStatusCode >= 400 {
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
-				}
-			}))
+			}
+			server := newOrgServer(t, http.MethodPost, testOrganizationsPath, tt.mockStatusCode, data, checkRequest)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			org, resp, err := client.Organizations.Create(context.Background(), tt.createReq)
+			org, resp, err := newTestClient(server).Organizations.Create(context.Background(), tt.createReq)
+			defer closeBody(resp)
 
 			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, org)
-				if tt.checkError != nil {
-					tt.checkError(t, err)
-				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, org)
-				require.NotNil(t, resp)
-
-				assert.Equal(t, tt.mockOrg.Name, org.Name)
-				assert.Equal(t, tt.mockOrg.Slug, org.Slug)
-				assert.Equal(t, tt.mockOrg.Status, org.Status)
+				assertOrgError(t, err, org, tt.checkError)
+				return
 			}
+			require.NoError(t, err)
+			require.NotNil(t, org)
+			require.NotNil(t, resp)
+
+			assert.Equal(t, tt.mockOrg.Name, org.Name)
+			assert.Equal(t, tt.mockOrg.Slug, org.Slug)
+			assert.Equal(t, tt.mockOrg.Status, org.Status)
 		})
 	}
 }
@@ -418,6 +298,9 @@ func TestOrganizationsService_Create(t *testing.T) {
 func TestOrganizationsService_Update(t *testing.T) {
 	newName := "Updated Organization"
 	newSlug := "updated-org"
+
+	renamed := newTestOrg(testOrgID, testOrgULID, newName, testOrgSlug, testPlanPro)
+	reslugged := newTestOrg(testOrgID, testOrgULID, newName, newSlug, testPlanPro)
 
 	tests := []struct {
 		name           string
@@ -429,50 +312,23 @@ func TestOrganizationsService_Update(t *testing.T) {
 		checkError     func(t *testing.T, err error)
 	}{
 		{
-			name:  "successful update - name only",
-			orgID: "org-123",
-			updateReq: &dotenv.OrganizationUpdateRequest{
-				Name: &newName,
-			},
-			mockOrg: &dotenv.Organization{
-				ID:        "org-123",
-				ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY1",
-				Name:      newName,
-				Slug:      "test-org",
-				Status:    "active",
-				PlanName:  "pro",
-				CreatedAt: time.Now().UTC().Round(time.Second),
-				UpdatedAt: time.Now().UTC().Round(time.Second),
-			},
+			name:           "successful update - name only",
+			orgID:          testOrgID,
+			updateReq:      &dotenv.OrganizationUpdateRequest{Name: &newName},
+			mockOrg:        renamed,
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
-			name:  "successful update - both name and slug",
-			orgID: "org-123",
-			updateReq: &dotenv.OrganizationUpdateRequest{
-				Name: &newName,
-				Slug: &newSlug,
-			},
-			mockOrg: &dotenv.Organization{
-				ID:        "org-123",
-				ULID:      "01HQNWK1XQXQY1XQXQY1XQXQY1",
-				Name:      newName,
-				Slug:      newSlug,
-				Status:    "active",
-				PlanName:  "pro",
-				CreatedAt: time.Now().UTC().Round(time.Second),
-				UpdatedAt: time.Now().UTC().Round(time.Second),
-			},
+			name:           "successful update - both name and slug",
+			orgID:          testOrgID,
+			updateReq:      &dotenv.OrganizationUpdateRequest{Name: &newName, Slug: &newSlug},
+			mockOrg:        reslugged,
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
-			name:  "not found",
-			orgID: "non-existent",
-			updateReq: &dotenv.OrganizationUpdateRequest{
-				Name: &newName,
-			},
+			name:           testCaseNotFound,
+			orgID:          testMissingSlug,
+			updateReq:      &dotenv.OrganizationUpdateRequest{Name: &newName},
 			mockStatusCode: http.StatusNotFound,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -480,11 +336,9 @@ func TestOrganizationsService_Update(t *testing.T) {
 			},
 		},
 		{
-			name:  "forbidden - no permission",
-			orgID: "org-456",
-			updateReq: &dotenv.OrganizationUpdateRequest{
-				Name: &newName,
-			},
+			name:           testCaseForbiddenNoPermission,
+			orgID:          testOtherOrgID,
+			updateReq:      &dotenv.OrganizationUpdateRequest{Name: &newName},
 			mockStatusCode: http.StatusForbidden,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -495,78 +349,38 @@ func TestOrganizationsService_Update(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, fmt.Sprintf("/api/v1/organizations/%s", tt.orgID), r.URL.Path)
-				assert.Equal(t, "PATCH", r.Method)
-
-				// Verify request body
+			var data any
+			if tt.mockOrg != nil {
+				data = orgResource(tt.mockOrg)
+			}
+			checkRequest := func(r *http.Request) {
 				var reqBody dotenv.OrganizationUpdateRequest
-				err := json.NewDecoder(r.Body).Decode(&reqBody)
-				require.NoError(t, err)
-				if tt.updateReq.Name != nil {
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&reqBody))
+				if tt.updateReq.Name != nil && assert.NotNil(t, reqBody.Name) {
 					assert.Equal(t, *tt.updateReq.Name, *reqBody.Name)
 				}
-				if tt.updateReq.Slug != nil {
+				if tt.updateReq.Slug != nil && assert.NotNil(t, reqBody.Slug) {
 					assert.Equal(t, *tt.updateReq.Slug, *reqBody.Slug)
 				}
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockOrg != nil && tt.mockStatusCode == http.StatusOK {
-					response := dotenv.JSONAPIResponse{
-						Data: map[string]interface{}{
-							"type": "organizations",
-							"id":   tt.mockOrg.ID,
-							"attributes": map[string]interface{}{
-								"ulid":       tt.mockOrg.ULID,
-								"name":       tt.mockOrg.Name,
-								"slug":       tt.mockOrg.Slug,
-								"status":     tt.mockOrg.Status,
-								"plan_name":  tt.mockOrg.PlanName,
-								"created_at": tt.mockOrg.CreatedAt,
-								"updated_at": tt.mockOrg.UpdatedAt,
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(response)
-				} else if tt.mockStatusCode >= 400 {
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
-				}
-			}))
+			}
+			path := fmt.Sprintf(testOrgPathFormat, tt.orgID)
+			server := newOrgServer(t, http.MethodPatch, path, tt.mockStatusCode, data, checkRequest)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			org, resp, err := client.Organizations.Update(context.Background(), tt.orgID, tt.updateReq)
+			org, resp, err := newTestClient(server).Organizations.Update(context.Background(), tt.orgID, tt.updateReq)
+			defer closeBody(resp)
 
 			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, org)
-				if tt.checkError != nil {
-					tt.checkError(t, err)
-				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, org)
-				require.NotNil(t, resp)
-
-				assert.Equal(t, tt.mockOrg.ID, org.ID)
-				assert.Equal(t, tt.mockOrg.Name, org.Name)
-				assert.Equal(t, tt.mockOrg.Slug, org.Slug)
+				assertOrgError(t, err, org, tt.checkError)
+				return
 			}
+			require.NoError(t, err)
+			require.NotNil(t, org)
+			require.NotNil(t, resp)
+
+			assert.Equal(t, tt.mockOrg.ID, org.ID)
+			assert.Equal(t, tt.mockOrg.Name, org.Name)
+			assert.Equal(t, tt.mockOrg.Slug, org.Slug)
 		})
 	}
 }
@@ -581,13 +395,12 @@ func TestOrganizationsService_Delete(t *testing.T) {
 	}{
 		{
 			name:           "successful delete",
-			orgID:          "org-123",
+			orgID:          testOrgID,
 			mockStatusCode: http.StatusNoContent,
-			wantErr:        false,
 		},
 		{
-			name:           "not found",
-			orgID:          "non-existent",
+			name:           testCaseNotFound,
+			orgID:          testMissingSlug,
 			mockStatusCode: http.StatusNotFound,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -595,8 +408,8 @@ func TestOrganizationsService_Delete(t *testing.T) {
 			},
 		},
 		{
-			name:           "forbidden - no permission",
-			orgID:          "org-456",
+			name:           testCaseForbiddenNoPermission,
+			orgID:          testOtherOrgID,
 			mockStatusCode: http.StatusForbidden,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -604,7 +417,7 @@ func TestOrganizationsService_Delete(t *testing.T) {
 			},
 		},
 		{
-			name:           "unauthorized",
+			name:           testCaseUnauthorized,
 			orgID:          "org-789",
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
@@ -616,89 +429,62 @@ func TestOrganizationsService_Delete(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, fmt.Sprintf("/api/v1/organizations/%s", tt.orgID), r.URL.Path)
-				assert.Equal(t, "DELETE", r.Method)
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockStatusCode >= 400 {
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
-				}
-			}))
+			path := fmt.Sprintf(testOrgPathFormat, tt.orgID)
+			server := newOrgServer(t, http.MethodDelete, path, tt.mockStatusCode, nil, nil)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			resp, err := client.Organizations.Delete(context.Background(), tt.orgID)
+			resp, err := newTestClient(server).Organizations.Delete(context.Background(), tt.orgID)
+			defer closeBody(resp)
 
 			if tt.wantErr {
 				assert.Error(t, err)
 				if tt.checkError != nil {
 					tt.checkError(t, err)
 				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, resp)
-				assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+				return
 			}
+			require.NoError(t, err)
+			require.NotNil(t, resp)
+			assert.Equal(t, http.StatusNoContent, resp.StatusCode)
 		})
 	}
 }
 
 func TestOrganizationsService_ContextCancellation(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Simulate slow response
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
-		return
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-	)
+	client := newTestClient(server)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Cancel immediately
+	cancel()
 
-	// Test List
-	orgs, _, err := client.Organizations.List(ctx, nil)
+	orgs, resp, err := client.Organizations.List(ctx, nil)
+	closeBody(resp)
 	assert.Error(t, err)
 	assert.Nil(t, orgs)
 	assert.Contains(t, err.Error(), "context canceled")
 
-	// Test Get
-	org, _, err := client.Organizations.Get(ctx, "test-org")
+	org, resp, err := client.Organizations.Get(ctx, testOrgSlug)
+	closeBody(resp)
 	assert.Error(t, err)
 	assert.Nil(t, org)
 
-	// Test Create
 	createReq := &dotenv.OrganizationCreateRequest{Name: "Test"}
-	org, _, err = client.Organizations.Create(ctx, createReq)
+	org, resp, err = client.Organizations.Create(ctx, createReq)
+	closeBody(resp)
 	assert.Error(t, err)
 	assert.Nil(t, org)
 
-	// Test Update
 	updateReq := &dotenv.OrganizationUpdateRequest{Name: &createReq.Name}
-	org, _, err = client.Organizations.Update(ctx, "org-123", updateReq)
+	org, resp, err = client.Organizations.Update(ctx, testOrgID, updateReq)
+	closeBody(resp)
 	assert.Error(t, err)
 	assert.Nil(t, org)
 
-	// Test Delete
-	_, err = client.Organizations.Delete(ctx, "org-123")
+	resp, err = client.Organizations.Delete(ctx, testOrgID)
+	closeBody(resp)
 	assert.Error(t, err)
 }

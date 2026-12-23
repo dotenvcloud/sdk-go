@@ -6,6 +6,8 @@ import (
 	"net/http"
 )
 
+const oauthGrantPath = "/api/oauth/token"
+
 // OAuthService handles OAuth token operations
 type OAuthService struct {
 	client *Client
@@ -51,7 +53,7 @@ type OAuthErrorResponse struct {
 
 // ExchangeToken exchanges an authorization code for access token
 func (s *OAuthService) ExchangeToken(ctx context.Context, req OAuthTokenAuthCodeRequest) (*OAuthTokenResponse, *http.Response, error) {
-	u := "/api/oauth/token"
+	u := oauthGrantPath
 
 	// Set grant type
 	req.GrantType = "authorization_code"
@@ -84,7 +86,7 @@ func (s *OAuthService) ExchangeToken(ctx context.Context, req OAuthTokenAuthCode
 // the access and refresh tokens share a single server-side record, revoking
 // invalidates both. The endpoint is possession-based (no authentication) and
 // returns 200 even when no matching token exists.
-func (s *OAuthService) RevokeToken(ctx context.Context, refreshToken string, clientID string) (*http.Response, error) {
+func (s *OAuthService) RevokeToken(ctx context.Context, refreshToken, clientID string) (*http.Response, error) {
 	u := "/api/oauth/revoke"
 
 	req := OAuthTokenRevokeRequest{
@@ -116,8 +118,8 @@ func (s *OAuthService) RevokeToken(ctx context.Context, refreshToken string, cli
 }
 
 // RefreshToken uses a refresh token to get a new access token
-func (s *OAuthService) RefreshToken(ctx context.Context, refreshToken string, clientID string) (*OAuthTokenResponse, *http.Response, error) {
-	u := "/api/oauth/token"
+func (s *OAuthService) RefreshToken(ctx context.Context, refreshToken, clientID string) (*OAuthTokenResponse, *http.Response, error) {
+	u := oauthGrantPath
 
 	req := OAuthTokenRefreshRequest{
 		GrantType:    "refresh_token",

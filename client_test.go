@@ -2,15 +2,15 @@ package dotenv_test
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	dotenv "github.com/dotenvcloud/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
 func TestNewClient(t *testing.T) {
@@ -22,18 +22,18 @@ func TestNewClient(t *testing.T) {
 	}{
 		{
 			name:   "valid client",
-			apiKey: "test-api-key",
+			apiKey: testAPIKey,
 		},
 		{
 			name:   "with custom base URL",
-			apiKey: "test-api-key",
+			apiKey: testAPIKey,
 			opts: []dotenv.ClientOption{
 				dotenv.WithBaseURL("https://custom.dotenv.cloud"),
 			},
 		},
 		{
 			name:   "with custom user agent",
-			apiKey: "test-api-key",
+			apiKey: testAPIKey,
 			opts: []dotenv.ClientOption{
 				dotenv.WithUserAgent("custom-agent/1.0"),
 			},
@@ -57,30 +57,26 @@ func TestClient_Organizations_List(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		resp := dotenv.JSONAPIResponse{
-			Data: []interface{}{
-				map[string]interface{}{
-					"type": "organizations",
-					"id":   "1",
-					"attributes": map[string]interface{}{
-						"ulid":       "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-						"name":       "Test Org",
-						"slug":       "test-org",
-						"status":     "active",
-						"plan_name":  "pro",
-						"created_at": time.Now().Format(time.RFC3339),
-						"updated_at": time.Now().Format(time.RFC3339),
-					},
-				},
-			},
-		}
-		json.NewEncoder(w).Encode(resp)
+		writeBody(t, w, `{"data": [{
+			"type": "organizations",
+			"id": "1",
+			"attributes": {
+				"ulid": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+				"name": "Test Org",
+				"slug": "test-org",
+				"status": "active",
+				"plan_name": "pro",
+				"created_at": "2024-01-01T00:00:00Z",
+				"updated_at": "2024-01-01T00:00:00Z"
+			}
+		}]}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(dotenv.WithAPIKey("test-key"), dotenv.WithBaseURL(server.URL))
+	client := newTestClient(server)
 
 	orgs, resp, err := client.Organizations.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Len(t, orgs, 1)
@@ -95,38 +91,30 @@ func TestClient_Projects_List(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		resp := dotenv.JSONAPIResponse{
-			Data: []interface{}{
-				map[string]interface{}{
-					"type": "projects",
-					"id":   "proj-1",
-					"attributes": map[string]interface{}{
-						"ulid":              "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-						"organization_id":   "org-1",
-						"name":              "Test Project",
-						"slug":              "test-project",
-						"description":       "A test project",
-						"has_secrets":       true,
-						"secret_count":      5,
-						"environment_count": 3,
-						"target_count":      2,
-						"created_at":        time.Now().Format(time.RFC3339),
-						"updated_at":        time.Now().Format(time.RFC3339),
-					},
-				},
-			},
-		}
-		json.NewEncoder(w).Encode(resp)
+		writeBody(t, w, `{"data": [{
+			"type": "projects",
+			"id": "proj-1",
+			"attributes": {
+				"ulid": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+				"organization_id": "org-1",
+				"name": "Test Project",
+				"slug": "test-project",
+				"description": "A test project",
+				"has_secrets": true,
+				"secret_count": 5,
+				"environment_count": 3,
+				"target_count": 2,
+				"created_at": "2024-01-01T00:00:00Z",
+				"updated_at": "2024-01-01T00:00:00Z"
+			}
+		}]}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	projects, resp, err := client.Projects.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Len(t, projects, 1)
@@ -141,38 +129,34 @@ func TestClient_Secrets_GetProjectSecrets(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		resp := map[string]interface{}{
-			"data": map[string]interface{}{
+		writeBody(t, w, `{
+			"data": {
 				"type": "secrets",
-				"attributes": map[string]interface{}{
+				"attributes": {
 					"encrypted": false,
-					"format":    "hierarchy",
-					"levels": map[string]interface{}{
-						"project": map[string]interface{}{
+					"format": "hierarchy",
+					"levels": {
+						"project": {
 							"encrypted": false,
-							"content":   "DATABASE_URL=encrypted-value-here\nAPI_KEY=encrypted-api-key",
-							"source":    "my-project",
-						},
-					},
-				},
+							"content": "DATABASE_URL=encrypted-value-here\nAPI_KEY=encrypted-api-key",
+							"source": "my-project"
+						}
+					}
+				}
 			},
-			"meta": map[string]interface{}{
+			"meta": {
 				"api_path": "/api/v1/test-org/my-project/production/web/secrets",
-				"format":   "hierarchy",
-				"merged":   "project",
-			},
-		}
-		json.NewEncoder(w).Encode(resp)
+				"format": "hierarchy",
+				"merged": "project"
+			}
+		}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	secretsResp, resp, err := client.Secrets.GetProjectSecrets(context.Background(), "my-project", "production", "web")
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.NotNil(t, secretsResp)
@@ -196,34 +180,22 @@ func TestClient_Encryption_GetKey(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		resp := dotenv.JSONAPIResponse{
-			Data: map[string]interface{}{
-				"type": "encryption_keys",
-				"id":   "key-1",
-				"attributes": map[string]interface{}{
-					"format":    "json",
-					"encrypted": false,
-					"content": `{
-						"key": {
-							"key": "base64-encoded-key-here",
-							"version": 1,
-							"created_at": "2023-01-01T00:00:00Z"
-						}
-					}`,
-				},
-			},
-		}
-		json.NewEncoder(w).Encode(resp)
+		writeBody(t, w, `{"data": {
+			"type": "encryption_keys",
+			"id": "key-1",
+			"attributes": {
+				"format": "json",
+				"encrypted": false,
+				"content": "{\"key\": {\"key\": \"base64-encoded-key-here\", \"version\": 1, \"created_at\": \"2023-01-01T00:00:00Z\"}}"
+			}
+		}}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
 	key, resp, err := client.Encryption.GetEncryptionKey(context.Background(), "my-project")
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, "key-1", key.ID)
@@ -233,7 +205,7 @@ func TestClient_Encryption_GetKey(t *testing.T) {
 
 func TestClient_RetryLogic(t *testing.T) {
 	attempts := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		attempts++
 		if attempts < 3 {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -242,37 +214,36 @@ func TestClient_RetryLogic(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		resp := dotenv.JSONAPIResponse{
-			Data: []interface{}{},
+			Data: []any{},
 		}
-		json.NewEncoder(w).Encode(resp)
+		writeJSON(t, w, resp)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(dotenv.WithAPIKey("test-key"), dotenv.WithBaseURL(server.URL))
+	client := newTestClient(server)
 
 	_, resp, err := client.Organizations.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, 3, attempts)
 }
 
 func TestClient_RateLimiting(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "60")
 		w.WriteHeader(http.StatusTooManyRequests)
-		w.Write([]byte(`{"message": "Rate limit exceeded"}`))
+		writeBody(t, w, `{"message": "Rate limit exceeded"}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-	)
+	client := newTestClient(server)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, _, err := client.Organizations.List(ctx, nil)
+	_, resp, err := client.Organizations.List(ctx, nil)
+	defer closeBody(resp)
 	require.Error(t, err, "Expected error from rate limited request")
 
 	// Debug: print the actual error type
@@ -294,33 +265,31 @@ func TestClient_RateLimiting(t *testing.T) {
 }
 
 func TestClient_NotFound(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"message": "Resource not found"}`))
+		writeBody(t, w, `{"message": "Resource not found"}`)
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-		dotenv.WithOrganization("test-org"),
-	)
+	client := newTestClient(server, dotenv.WithOrganization(testOrgSlug))
 
-	_, _, err := client.Projects.Get(context.Background(), "non-existent")
+	_, resp, err := client.Projects.Get(context.Background(), "non-existent")
+	defer closeBody(resp)
 	require.Error(t, err)
 	assert.True(t, dotenv.IsNotFound(err))
 }
 
 func TestClient_Unauthorized(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(`{"message": "Invalid API key"}`))
+		writeBody(t, w, `{"message": "Invalid API key"}`)
 	}))
 	defer server.Close()
 
 	client := dotenv.NewClient(dotenv.WithAPIKey("invalid-key"), dotenv.WithBaseURL(server.URL))
 
-	_, _, err := client.Organizations.List(context.Background(), nil)
+	_, resp, err := client.Organizations.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.Error(t, err)
 	assert.True(t, dotenv.IsUnauthorized(err))
 }

@@ -28,6 +28,21 @@ const (
 	APIVersion = "1"
 )
 
+const (
+	resourceOrganization = "organization"
+	resourceProject      = "project"
+	resourceTarget       = "target"
+	resourceEnvironment  = "environment"
+	resourceSecret       = "secret"
+	resourceGeneric      = "resource"
+
+	collectionOrganizations = "organizations"
+	collectionProjects      = "projects"
+	collectionSecrets       = "secrets"
+
+	fieldName = "name"
+)
+
 // resourceCtxKey is the unexported context key carrying the resource type +
 // ID a service is acting on. checkResponse reads it back from the request
 // context to populate ErrNotFound / ErrForbidden without parsing the URL.
@@ -45,11 +60,9 @@ func WithRequestResource(ctx context.Context, resource, id string) context.Conte
 	return context.WithValue(ctx, resourceCtxKey{}, requestedResource{Resource: resource, ID: id})
 }
 
-func resourceFromContext(ctx context.Context) (string, string, bool) {
-	if r, ok := ctx.Value(resourceCtxKey{}).(requestedResource); ok {
-		return r.Resource, r.ID, true
-	}
-	return "", "", false
+func resourceFromContext(ctx context.Context) (resource, id string, ok bool) {
+	r, ok := ctx.Value(resourceCtxKey{}).(requestedResource)
+	return r.Resource, r.ID, ok
 }
 
 // AuthType represents the authentication method
@@ -71,6 +84,8 @@ type Client struct {
 	organization string   // Organization context (ULID)
 	httpClient   *http.Client
 	userAgent    string
+
+	insecureSkipVerify bool
 
 	// telemetrySecret HMAC-signs CLI telemetry requests (X-Telemetry-Signature).
 	// Embedded in the CLI at build time; empty in normal SDK use, in which case
@@ -116,12 +131,13 @@ func WithUserAgent(userAgent string) ClientOption {
 	}
 }
 
-// WithInsecureSkipVerify disables TLS certificate verification (for development
-// only). Mutates the existing httpClient.Transport so user-set timeouts and
-// wrapping round-trippers are preserved.
+// WithInsecureSkipVerify disables TLS certificate verification when the base
+// URL is a local host (localhost, loopback, .test, .local, .localhost); it is
+// ignored for any other host. Mutates the existing httpClient.Transport so
+// user-set timeouts and wrapping round-trippers are preserved.
 func WithInsecureSkipVerify() ClientOption {
 	return func(c *Client) {
-		applyTLSSkipVerify(c.httpClient, true)
+		c.insecureSkipVerify = true
 	}
 }
 
@@ -180,7 +196,7 @@ func NewClient(opts ...ClientOption) *Client {
 		opt(c)
 	}
 
-	if os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true" && isLocalHost(c.baseURL) {
+	if (c.insecureSkipVerify || os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true") && isLocalHost(c.baseURL) {
 		applyTLSSkipVerify(c.httpClient, true)
 	}
 
@@ -207,7 +223,7 @@ func NewClientWithAPIKey(apiKey string, opts ...ClientOption) *Client {
 }
 
 // NewRequest creates an API request
-func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body interface{}) (*http.Request, error) {
+func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body any) (*http.Request, error) {
 	u, err := c.baseURL.Parse(urlStr)
 	if err != nil {
 		return nil, err
@@ -216,9 +232,8 @@ func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body int
 	var buf io.ReadWriter
 	if body != nil {
 		buf = new(bytes.Buffer)
-		err := json.NewEncoder(buf).Encode(body)
-		if err != nil {
-			return nil, err
+		if encErr := json.NewEncoder(buf).Encode(body); encErr != nil {
+			return nil, encErr
 		}
 	}
 
@@ -273,7 +288,7 @@ func (c *Client) signTelemetry(req *http.Request, body []byte) {
 }
 
 // Do executes an API request
-func (c *Client) Do(ctx context.Context, req *http.Request, v interface{}) (*http.Response, error) {
+func (c *Client) Do(ctx context.Context, req *http.Request, v any) (*http.Response, error) {
 	// Apply retry logic
 	resp, err := c.doWithRetry(ctx, req)
 	if err != nil {
@@ -282,13 +297,13 @@ func (c *Client) Do(ctx context.Context, req *http.Request, v interface{}) (*htt
 	defer resp.Body.Close()
 
 	// Check for API errors
-	if err := checkResponse(resp); err != nil {
-		return resp, err
+	if apiErr := checkResponse(resp); apiErr != nil {
+		return resp, apiErr
 	}
 
 	if v != nil && resp.StatusCode != http.StatusNoContent {
 		if w, ok := v.(io.Writer); ok {
-			io.Copy(w, resp.Body)
+			_, err = io.Copy(w, resp.Body)
 		} else {
 			err = json.NewDecoder(resp.Body).Decode(v)
 		}
@@ -305,8 +320,8 @@ func checkResponse(r *http.Response) error {
 
 	errorResponse := &ErrorResponse{Response: r}
 	data, err := io.ReadAll(r.Body)
-	if err == nil && data != nil {
-		json.Unmarshal(data, errorResponse)
+	if err == nil && len(data) > 0 {
+		_ = json.Unmarshal(data, errorResponse) // a non-JSON body still yields a status-based error
 	}
 
 	// F-19: if server returned a machine code in the envelope and we know it,
@@ -333,8 +348,8 @@ func checkResponse(r *http.Response) error {
 		return &ErrNotFound{Resource: resource, ID: id}
 	case http.StatusTooManyRequests:
 		retryAfter := 60 // default to 60 seconds
-		if ra := r.Header.Get("Retry-After"); ra != "" {
-			fmt.Sscanf(ra, "%d", &retryAfter)
+		if ra, err := strconv.Atoi(strings.TrimSpace(r.Header.Get("Retry-After"))); err == nil {
+			retryAfter = ra
 		}
 		return &ErrRateLimited{RetryAfter: retryAfter}
 	case http.StatusBadRequest:
@@ -352,16 +367,16 @@ func checkResponse(r *http.Response) error {
 // resolveResource pulls the resource type/ID first from the request context
 // (set explicitly by services — F-18) and falls back to URL parsing for
 // callers that haven't migrated yet.
-func resolveResource(r *http.Response) (string, string) {
+func resolveResource(r *http.Response) (resource, id string) {
 	if r != nil && r.Request != nil {
-		if resource, id, ok := resourceFromContext(r.Request.Context()); ok {
-			return resource, id
+		if res, resID, ok := resourceFromContext(r.Request.Context()); ok {
+			return res, resID
 		}
 		if r.Request.URL != nil {
 			return extractResourceFromURL(r.Request.URL)
 		}
 	}
-	return "resource", ""
+	return resourceGeneric, ""
 }
 
 // APIKey returns the client's API key
@@ -389,10 +404,14 @@ func (c *Client) IsUsingBearer() bool {
 	return c.authType == AuthTypeBearer
 }
 
-// SetTLSSkipVerify enables or disables TLS certificate verification. Mutates
+// SetTLSSkipVerify enables or disables TLS certificate verification. Skipping
+// is only honored for a local base URL (see WithInsecureSkipVerify). Mutates
 // the existing transport so user-set timeouts and wrapping round-trippers
 // (e.g. retry decorators) are preserved.
 func (c *Client) SetTLSSkipVerify(skip bool) {
+	if skip && !isLocalHost(c.baseURL) {
+		return
+	}
 	applyTLSSkipVerify(c.httpClient, skip)
 }
 
@@ -418,18 +437,18 @@ func applyTLSSkipVerify(hc *http.Client, skip bool) {
 	if rt == nil {
 		// Wrapper doesn't implement Unwrap — chain can't be preserved.
 		hc.Transport = &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: skip},
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: skip}, // #nosec G402 -- callers gate skip on isLocalHost
 		}
 		return
 	}
 	if rt.TLSClientConfig == nil {
-		rt.TLSClientConfig = &tls.Config{InsecureSkipVerify: skip}
+		rt.TLSClientConfig = &tls.Config{InsecureSkipVerify: skip} // #nosec G402 -- callers gate skip on isLocalHost
 		return
 	}
 	// Clone before mutating so we don't silently flip InsecureSkipVerify on
 	// a tls.Config the caller shares with other clients.
 	cloned := rt.TLSClientConfig.Clone()
-	cloned.InsecureSkipVerify = skip
+	cloned.InsecureSkipVerify = skip // #nosec G402 -- callers gate skip on isLocalHost
 	rt.TLSClientConfig = cloned
 }
 
@@ -460,10 +479,24 @@ func (c *Client) SetOrganization(organization string) {
 	c.organization = organization
 }
 
+func (c *Client) requireOrganization() error {
+	if c.organization == "" {
+		return &ErrValidation{Errors: map[string]string{resourceOrganization: "organization context is required"}}
+	}
+	return nil
+}
+
+var resourceBySegment = map[string]string{
+	collectionOrganizations: resourceOrganization,
+	collectionProjects:      resourceProject,
+	"targets":               resourceTarget,
+	"environments":          resourceEnvironment,
+	collectionSecrets:       resourceSecret,
+}
+
 // extractResourceFromURL attempts to extract resource type and ID from API URL
-func extractResourceFromURL(u *url.URL) (resource string, id string) {
-	path := u.Path
-	parts := strings.Split(strings.Trim(path, "/"), "/")
+func extractResourceFromURL(u *url.URL) (resource, id string) {
+	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
 
 	// Common patterns:
 	// /api/v1/organizations/{org} -> organization, {org}
@@ -471,42 +504,23 @@ func extractResourceFromURL(u *url.URL) (resource string, id string) {
 	// /api/v1/organizations/{org}/projects/{project}/secrets -> secrets, {project}
 
 	for i := 0; i < len(parts)-1; i++ {
-		switch parts[i] {
-		case "organizations":
-			if i+1 < len(parts) {
-				return "organization", parts[i+1]
-			}
-		case "projects":
-			if i+1 < len(parts) {
-				return "project", parts[i+1]
-			}
-		case "targets":
-			if i+1 < len(parts) {
-				return "target", parts[i+1]
-			}
-		case "environments":
-			if i+1 < len(parts) {
-				return "environment", parts[i+1]
-			}
-		case "secrets":
-			if i+1 < len(parts) && parts[i+1] != "bulk" && parts[i+1] != "retrieve" {
-				return "secret", parts[i+1]
-			}
+		r, ok := resourceBySegment[parts[i]]
+		if !ok {
+			continue
 		}
+		next := parts[i+1]
+		if r == resourceSecret && (next == "bulk" || next == "retrieve") {
+			continue
+		}
+		return r, next
 	}
 
-	// Check last part for resource type
-	lastPart := parts[len(parts)-1]
-	switch lastPart {
-	case "secrets":
-		return "secrets", ""
-	case "projects":
-		return "projects", ""
-	case "organizations":
-		return "organizations", ""
+	switch last := parts[len(parts)-1]; last {
+	case collectionSecrets, collectionProjects, collectionOrganizations:
+		return last, ""
 	}
 
-	return "resource", ""
+	return resourceGeneric, ""
 }
 
 func isLocalHost(u *url.URL) bool {

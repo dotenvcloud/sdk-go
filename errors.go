@@ -9,7 +9,7 @@ import (
 
 // ErrorResponse represents an API error response.
 //
-// `ErrorCode` carries the machine code from the F-19 standardised envelope
+// `ErrorCode` carries the machine code from the F-19 standardized envelope
 // (`{"error":"<code>", "message":..., "details":...}`). SDK callers should
 // prefer `errors.Is(err, dotenv.ErrXxx)` over comparing message strings.
 type ErrorResponse struct {

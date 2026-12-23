@@ -71,7 +71,9 @@ func (s *APIKeysService) List(ctx context.Context, organization string) ([]*APIK
 }
 
 // Create creates a new API key. The full token is only returned here, once.
-func (s *APIKeysService) Create(ctx context.Context, organization string, createReq APIKeyCreateRequest) (*APIKeyCreateResponse, *http.Response, error) {
+func (s *APIKeysService) Create(
+	ctx context.Context, organization string, createReq APIKeyCreateRequest,
+) (*APIKeyCreateResponse, *http.Response, error) {
 	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys", organization)
 
 	req, err := s.client.NewRequest(ctx, "POST", u, createReq)
@@ -106,7 +108,9 @@ func (s *APIKeysService) Create(ctx context.Context, organization string, create
 }
 
 // Update updates an existing API key's name.
-func (s *APIKeysService) Update(ctx context.Context, organization, keyID string, updateReq APIKeyUpdateRequest) (*APIKey, *http.Response, error) {
+func (s *APIKeysService) Update(
+	ctx context.Context, organization, keyID string, updateReq APIKeyUpdateRequest,
+) (*APIKey, *http.Response, error) {
 	ctx = WithRequestResource(ctx, "api_key", keyID)
 	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys/%s", organization, keyID)
 

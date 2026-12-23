@@ -12,11 +12,10 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-const apiKeysOrg = "01htest0000000000000000000"
-
-func apiKeysClient(server *httptest.Server) *dotenv.Client {
-	return dotenv.NewClient(dotenv.WithAPIKey("test-key"), dotenv.WithBaseURL(server.URL))
-}
+const (
+	apiKeysOrg            = "01htest0000000000000000000"
+	testAbilitySecretRead = "secret:read"
+)
 
 func TestAPIKeysService_List(t *testing.T) {
 	var gotPath, gotMethod string
@@ -30,7 +29,7 @@ func TestAPIKeysService_List(t *testing.T) {
 	}))
 	defer server.Close()
 
-	keys, resp, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	keys, resp, err := newTestClient(server).APIKeys.List(context.Background(), apiKeysOrg)
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -41,7 +40,7 @@ func TestAPIKeysService_List(t *testing.T) {
 	require.Len(t, keys, 1)
 	assert.Equal(t, "7", keys[0].ID)
 	assert.Equal(t, "CI key", keys[0].Name)
-	assert.Equal(t, []string{"secret:read"}, keys[0].Abilities)
+	assert.Equal(t, []string{testAbilitySecretRead}, keys[0].Abilities)
 }
 
 func TestAPIKeysService_Create(t *testing.T) {
@@ -55,9 +54,9 @@ func TestAPIKeysService_Create(t *testing.T) {
 	}))
 	defer server.Close()
 
-	out, resp, err := apiKeysClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
+	out, resp, err := newTestClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
 		Name:      "CI key",
-		Abilities: []string{"secret:read"},
+		Abilities: []string{testAbilitySecretRead},
 	})
 	require.NoError(t, err)
 	if resp != nil {
@@ -69,7 +68,7 @@ func TestAPIKeysService_Create(t *testing.T) {
 	assert.Equal(t, "dotenv_abc123", out.Token)
 	require.NotNil(t, out.APIKey)
 	assert.Equal(t, "CI key", out.Name)
-	assert.Equal(t, []string{"secret:read"}, out.Abilities)
+	assert.Equal(t, []string{testAbilitySecretRead}, out.Abilities)
 }
 
 func TestAPIKeysService_Update(t *testing.T) {
@@ -81,7 +80,7 @@ func TestAPIKeysService_Update(t *testing.T) {
 	}))
 	defer server.Close()
 
-	key, resp, err := apiKeysClient(server).APIKeys.Update(context.Background(), apiKeysOrg, "7", dotenv.APIKeyUpdateRequest{Name: "Renamed"})
+	key, resp, err := newTestClient(server).APIKeys.Update(context.Background(), apiKeysOrg, "7", dotenv.APIKeyUpdateRequest{Name: "Renamed"})
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -101,7 +100,7 @@ func TestAPIKeysService_Delete(t *testing.T) {
 	}))
 	defer server.Close()
 
-	resp, err := apiKeysClient(server).APIKeys.Delete(context.Background(), apiKeysOrg, "7")
+	resp, err := newTestClient(server).APIKeys.Delete(context.Background(), apiKeysOrg, "7")
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -117,11 +116,12 @@ func TestAPIKeysService_Rotate(t *testing.T) {
 		gotPath, gotMethod = r.URL.Path, r.Method
 		w.Header().Set("Content-Type", "application/json")
 		// ApiTokenCreationResource shape: {data:{token, api_key:{...}}}.
-		_, _ = w.Write([]byte(`{"data":{"token":"dotenv_new456","api_key":{"id":"7","name":"CI key","abilities":["secret:read"],"created_at":"2024-01-01T00:00:00Z"}}}`))
+		_, _ = w.Write([]byte(`{"data":{"token":"dotenv_new456","api_key":` +
+			`{"id":"7","name":"CI key","abilities":["secret:read"],"created_at":"2024-01-01T00:00:00Z"}}}`))
 	}))
 	defer server.Close()
 
-	out, resp, err := apiKeysClient(server).APIKeys.Rotate(context.Background(), apiKeysOrg, "7")
+	out, resp, err := newTestClient(server).APIKeys.Rotate(context.Background(), apiKeysOrg, "7")
 	require.NoError(t, err)
 	if resp != nil {
 		_ = resp.Body.Close()
@@ -142,6 +142,7 @@ func TestAPIKeysService_ErrorResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, _, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	_, resp, err := newTestClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	closeBody(resp)
 	assert.Error(t, err)
 }

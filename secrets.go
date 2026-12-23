@@ -16,9 +16,11 @@ type SecretsService struct {
 }
 
 // GetProjectSecrets retrieves secrets for a project with optional target and environment
-func (s *SecretsService) GetProjectSecrets(ctx context.Context, project, target, environment string) (*SecretsHierarchyResponse, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *SecretsService) GetProjectSecrets(
+	ctx context.Context, project, target, environment string,
+) (*SecretsHierarchyResponse, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 
 	// Build URL with path segments, NOT query parameters
@@ -48,8 +50,8 @@ func (s *SecretsService) GetProjectSecrets(ctx context.Context, project, target,
 
 // RetrieveSecrets fetches secrets with complex queries
 func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrieveParams) (map[string]string, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/retrieve", s.client.organization)
 
@@ -66,11 +68,11 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 	// If raw is true, API returns simple key-value object
 	if params.Raw {
 		var result map[string]string
-		resp, err := s.client.Do(ctx, req, &result)
-		if err != nil {
-			return nil, resp, err
+		rawResp, rawErr := s.client.Do(ctx, req, &result)
+		if rawErr != nil {
+			return nil, rawResp, rawErr
 		}
-		return result, resp, nil
+		return result, rawResp, nil
 	}
 
 	// Otherwise, API returns structured response
@@ -82,9 +84,9 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 
 	// Parse secrets from structured response
 	secrets := make(map[string]string)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
+	if data, ok := apiResp.Data.(map[string]any); ok {
 		// Handle grouped or merged response structure
-		if secretsData, ok := data["secrets"].(map[string]interface{}); ok {
+		if secretsData, ok := data["secrets"].(map[string]any); ok {
 			for k, v := range secretsData {
 				if str, ok := v.(string); ok {
 					secrets[k] = str
@@ -113,25 +115,29 @@ func (s *SecretsService) StoreSecrets(ctx context.Context, project, target, envi
 func withDeepestResource(ctx context.Context, project, target, environment string) context.Context {
 	switch {
 	case environment != "":
-		return WithRequestResource(ctx, "environment", environment)
+		return WithRequestResource(ctx, resourceEnvironment, environment)
 	case target != "":
-		return WithRequestResource(ctx, "target", target)
+		return WithRequestResource(ctx, resourceTarget, target)
 	default:
-		return WithRequestResource(ctx, "project", project)
+		return WithRequestResource(ctx, resourceProject, project)
 	}
 }
 
 // StoreSecretsWithOptions is StoreSecrets with a noBackup flag that skips writing
 // a backup version for this write.
-func (s *SecretsService) StoreSecretsWithOptions(ctx context.Context, project, target, environment, content, keyProof string, noBackup bool) (*http.Response, error) {
+func (s *SecretsService) StoreSecretsWithOptions(
+	ctx context.Context, project, target, environment, content, keyProof string, noBackup bool,
+) (*http.Response, error) {
 	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{Legacy: keyProof}, noBackup)
 }
 
 // StoreSecretsWithProofs stores a level's encrypted blob, sending both key
 // proof formats (see DeriveKeyProofs) for client-managed projects.
-func (s *SecretsService) StoreSecretsWithProofs(ctx context.Context, project, target, environment, content string, proofs KeyProofs, noBackup bool) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *SecretsService) StoreSecretsWithProofs(
+	ctx context.Context, project, target, environment, content string, proofs KeyProofs, noBackup bool,
+) (*http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
 	u := fmt.Sprintf("/api/v1/%s/secrets/store", s.client.organization)
@@ -156,8 +162,8 @@ func (s *SecretsService) StoreSecretsWithProofs(ctx context.Context, project, ta
 
 // DeleteSecretLevel clears (deletes) the secrets blob for the deepest provided level.
 func (s *SecretsService) DeleteSecretLevel(ctx context.Context, project, target, environment string) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
 	u := fmt.Sprintf("/api/v1/%s/secrets/delete", s.client.organization)
@@ -179,9 +185,11 @@ func (s *SecretsService) DeleteSecretLevel(ctx context.Context, project, target,
 // DeleteSecretLevelWithOptions is DeleteSecretLevel with a noBackup flag. When
 // noBackup is true the level's history is purged and the row hard-deleted, so
 // confirmed is sent as required by the server.
-func (s *SecretsService) DeleteSecretLevelWithOptions(ctx context.Context, project, target, environment string, noBackup bool) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *SecretsService) DeleteSecretLevelWithOptions(
+	ctx context.Context, project, target, environment string, noBackup bool,
+) (*http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
 	u := fmt.Sprintf("/api/v1/%s/secrets/delete", s.client.organization)

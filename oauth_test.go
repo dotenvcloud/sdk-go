@@ -13,6 +13,58 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
+const (
+	testOAuthClientID     = "test-client"
+	testOAuthCode         = "test-code"
+	testOAuthVerifier     = "test-verifier"
+	testOAuthRefreshToken = "test-refresh-token"
+	testTokenTypeBearer   = "Bearer"
+	testCancelClientID    = "client"
+)
+
+func newOAuthServer(t *testing.T, path string, status int, response any, checkBody func(r *http.Request)) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, path, r.URL.Path)
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, testContentType, r.Header.Get("Content-Type"))
+		checkBody(r)
+
+		w.Header().Set("Content-Type", testContentType)
+		w.WriteHeader(status)
+		if response != nil {
+			writeJSON(t, w, response)
+		}
+	}))
+}
+
+func decodeOAuthBody(t *testing.T, r *http.Request, v any) {
+	t.Helper()
+	assert.NoError(t, json.NewDecoder(r.Body).Decode(v))
+}
+
+func assertTokenResult(
+	t *testing.T, want *dotenv.OAuthTokenResponse, wantErr bool, checkError func(t *testing.T, err error),
+	token *dotenv.OAuthTokenResponse, resp *http.Response, err error,
+) {
+	t.Helper()
+	if wantErr {
+		assert.Error(t, err)
+		assert.Nil(t, token)
+		if checkError != nil {
+			checkError(t, err)
+		}
+		return
+	}
+	require.NoError(t, err)
+	require.NotNil(t, token)
+	require.NotNil(t, resp)
+	assert.Equal(t, want.AccessToken, token.AccessToken)
+	assert.Equal(t, want.RefreshToken, token.RefreshToken)
+	assert.Equal(t, want.TokenType, token.TokenType)
+	assert.Equal(t, want.ExpiresIn, token.ExpiresIn)
+}
+
 func TestOAuthService_ExchangeToken(t *testing.T) {
 	tests := []struct {
 		name           string
@@ -25,16 +77,16 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 		{
 			name: "successful code exchange",
 			request: dotenv.OAuthTokenAuthCodeRequest{
-				Code:         "test-code",
+				Code:         testOAuthCode,
 				RedirectURI:  "http://localhost:43893/callback",
-				CodeVerifier: "test-verifier",
-				ClientID:     "test-client",
+				CodeVerifier: testOAuthVerifier,
+				ClientID:     testOAuthClientID,
 			},
 			mockResponse: &dotenv.OAuthTokenResponse{
 				AccessToken:  "test-access-token",
-				TokenType:    "Bearer",
+				TokenType:    testTokenTypeBearer,
 				ExpiresIn:    3600,
-				RefreshToken: "test-refresh-token",
+				RefreshToken: testOAuthRefreshToken,
 			},
 			mockStatusCode: http.StatusOK,
 			wantErr:        false,
@@ -43,8 +95,8 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 			name: "invalid code",
 			request: dotenv.OAuthTokenAuthCodeRequest{
 				Code:         "invalid-code",
-				CodeVerifier: "test-verifier",
-				ClientID:     "test-client",
+				CodeVerifier: testOAuthVerifier,
+				ClientID:     testOAuthClientID,
 			},
 			mockResponse:   nil,
 			mockStatusCode: http.StatusBadRequest,
@@ -54,11 +106,11 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 			},
 		},
 		{
-			name: "server error",
+			name: testServerError,
 			request: dotenv.OAuthTokenAuthCodeRequest{
-				Code:         "test-code",
-				CodeVerifier: "test-verifier",
-				ClientID:     "test-client",
+				Code:         testOAuthCode,
+				CodeVerifier: testOAuthVerifier,
+				ClientID:     testOAuthClientID,
 			},
 			mockResponse:   nil,
 			mockStatusCode: http.StatusInternalServerError,
@@ -71,17 +123,13 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/oauth/token", r.URL.Path)
-				assert.Equal(t, "POST", r.Method)
-				assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-
-				// Parse JSON body
+			var response any
+			if tt.mockResponse != nil {
+				response = tt.mockResponse
+			}
+			server := newOAuthServer(t, "/api/oauth/token", tt.mockStatusCode, response, func(r *http.Request) {
 				var reqBody dotenv.OAuthTokenAuthCodeRequest
-				err := json.NewDecoder(r.Body).Decode(&reqBody)
-				require.NoError(t, err)
-
-				// Verify request parameters
+				decodeOAuthBody(t, r, &reqBody)
 				assert.Equal(t, "authorization_code", reqBody.GrantType)
 				assert.Equal(t, tt.request.Code, reqBody.Code)
 				assert.Equal(t, tt.request.ClientID, reqBody.ClientID)
@@ -89,40 +137,16 @@ func TestOAuthService_ExchangeToken(t *testing.T) {
 				// redirect_uri must be forwarded (required by the token endpoint
 				// and must match the value used at /oauth/authorize).
 				assert.Equal(t, tt.request.RedirectURI, reqBody.RedirectURI)
-
-				// Send response
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-				if tt.mockResponse != nil {
-					json.NewEncoder(w).Encode(tt.mockResponse)
-				}
-			}))
+			})
 			defer server.Close()
 
 			client := dotenv.NewClient(
 				dotenv.WithBaseURL(server.URL),
 			)
 
-			token, resp, err := client.OAuth.ExchangeToken(
-				context.Background(),
-				tt.request,
-			)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, token)
-				if tt.checkError != nil {
-					tt.checkError(t, err)
-				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, token)
-				require.NotNil(t, resp)
-				assert.Equal(t, tt.mockResponse.AccessToken, token.AccessToken)
-				assert.Equal(t, tt.mockResponse.RefreshToken, token.RefreshToken)
-				assert.Equal(t, tt.mockResponse.TokenType, token.TokenType)
-				assert.Equal(t, tt.mockResponse.ExpiresIn, token.ExpiresIn)
-			}
+			token, resp, err := client.OAuth.ExchangeToken(context.Background(), tt.request)
+			defer closeBody(resp)
+			assertTokenResult(t, tt.mockResponse, tt.wantErr, tt.checkError, token, resp, err)
 		})
 	}
 }
@@ -139,11 +163,11 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 	}{
 		{
 			name:         "successful token refresh",
-			refreshToken: "test-refresh-token",
-			clientID:     "test-client",
+			refreshToken: testOAuthRefreshToken,
+			clientID:     testOAuthClientID,
 			mockResponse: &dotenv.OAuthTokenResponse{
 				AccessToken:  "new-access-token",
-				TokenType:    "Bearer",
+				TokenType:    testTokenTypeBearer,
 				ExpiresIn:    3600,
 				RefreshToken: "new-refresh-token",
 			},
@@ -153,7 +177,7 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 		{
 			name:           "invalid refresh token",
 			refreshToken:   "invalid-refresh-token",
-			clientID:       "test-client",
+			clientID:       testOAuthClientID,
 			mockResponse:   nil,
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
@@ -164,7 +188,7 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 		{
 			name:           "expired refresh token",
 			refreshToken:   "expired-refresh-token",
-			clientID:       "test-client",
+			clientID:       testOAuthClientID,
 			mockResponse:   nil,
 			mockStatusCode: http.StatusBadRequest,
 			wantErr:        true,
@@ -176,55 +200,26 @@ func TestOAuthService_RefreshToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/oauth/token", r.URL.Path)
-				assert.Equal(t, "POST", r.Method)
-				assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-
-				// Parse JSON body
+			var response any
+			if tt.mockResponse != nil {
+				response = tt.mockResponse
+			}
+			server := newOAuthServer(t, "/api/oauth/token", tt.mockStatusCode, response, func(r *http.Request) {
 				var reqBody dotenv.OAuthTokenRefreshRequest
-				err := json.NewDecoder(r.Body).Decode(&reqBody)
-				require.NoError(t, err)
-
-				// Verify request parameters
+				decodeOAuthBody(t, r, &reqBody)
 				assert.Equal(t, "refresh_token", reqBody.GrantType)
 				assert.Equal(t, tt.refreshToken, reqBody.RefreshToken)
 				assert.Equal(t, tt.clientID, reqBody.ClientID)
-
-				// Send response
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-				if tt.mockResponse != nil {
-					json.NewEncoder(w).Encode(tt.mockResponse)
-				}
-			}))
+			})
 			defer server.Close()
 
 			client := dotenv.NewClient(
 				dotenv.WithBaseURL(server.URL),
 			)
 
-			token, resp, err := client.OAuth.RefreshToken(
-				context.Background(),
-				tt.refreshToken,
-				tt.clientID,
-			)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, token)
-				if tt.checkError != nil {
-					tt.checkError(t, err)
-				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, token)
-				require.NotNil(t, resp)
-				assert.Equal(t, tt.mockResponse.AccessToken, token.AccessToken)
-				assert.Equal(t, tt.mockResponse.RefreshToken, token.RefreshToken)
-				assert.Equal(t, tt.mockResponse.TokenType, token.TokenType)
-				assert.Equal(t, tt.mockResponse.ExpiresIn, token.ExpiresIn)
-			}
+			token, resp, err := client.OAuth.RefreshToken(context.Background(), tt.refreshToken, tt.clientID)
+			defer closeBody(resp)
+			assertTokenResult(t, tt.mockResponse, tt.wantErr, tt.checkError, token, resp, err)
 		})
 	}
 }
@@ -240,21 +235,21 @@ func TestOAuthService_RevokeToken(t *testing.T) {
 	}{
 		{
 			name:           "successful revoke",
-			refreshToken:   "test-refresh-token",
-			clientID:       "test-client",
+			refreshToken:   testOAuthRefreshToken,
+			clientID:       testOAuthClientID,
 			mockStatusCode: http.StatusOK,
 			wantErr:        false,
 		},
 		{
 			name:           "unknown token still 200",
 			refreshToken:   "unknown-refresh-token",
-			clientID:       "test-client",
+			clientID:       testOAuthClientID,
 			mockStatusCode: http.StatusOK,
 			wantErr:        false,
 		},
 		{
 			name:           "invalid request returns error",
-			refreshToken:   "test-refresh-token",
+			refreshToken:   testOAuthRefreshToken,
 			clientID:       "bad-client",
 			mockStatusCode: http.StatusBadRequest,
 			wantErr:        true,
@@ -266,34 +261,20 @@ func TestOAuthService_RevokeToken(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/oauth/revoke", r.URL.Path)
-				assert.Equal(t, "POST", r.Method)
-				assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-
-				// Parse JSON body
+			server := newOAuthServer(t, "/api/oauth/revoke", tt.mockStatusCode, nil, func(r *http.Request) {
 				var reqBody dotenv.OAuthTokenRevokeRequest
-				err := json.NewDecoder(r.Body).Decode(&reqBody)
-				require.NoError(t, err)
-
-				// Verify request parameters
+				decodeOAuthBody(t, r, &reqBody)
 				assert.Equal(t, tt.refreshToken, reqBody.Token)
 				assert.Equal(t, tt.clientID, reqBody.ClientID)
-
-				// Send response (revoke returns an empty body)
-				w.WriteHeader(tt.mockStatusCode)
-			}))
+			})
 			defer server.Close()
 
 			client := dotenv.NewClient(
 				dotenv.WithBaseURL(server.URL),
 			)
 
-			resp, err := client.OAuth.RevokeToken(
-				context.Background(),
-				tt.refreshToken,
-				tt.clientID,
-			)
+			resp, err := client.OAuth.RevokeToken(context.Background(), tt.refreshToken, tt.clientID)
+			defer closeBody(resp)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -312,10 +293,9 @@ func TestOAuthService_RevokeToken(t *testing.T) {
 func TestOAuthService_ContextCancellation(t *testing.T) {
 	// Test context cancellation for ExchangeToken
 	t.Run("ExchangeToken context cancellation", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			// Simulate slow response
 			<-r.Context().Done()
-			return
 		}))
 		defer server.Close()
 
@@ -329,9 +309,10 @@ func TestOAuthService_ContextCancellation(t *testing.T) {
 		req := dotenv.OAuthTokenAuthCodeRequest{
 			Code:         "code",
 			CodeVerifier: "verifier",
-			ClientID:     "client",
+			ClientID:     testCancelClientID,
 		}
-		token, _, err := client.OAuth.ExchangeToken(ctx, req)
+		token, resp, err := client.OAuth.ExchangeToken(ctx, req)
+		defer closeBody(resp)
 		assert.Error(t, err)
 		assert.Nil(t, token)
 		assert.Contains(t, err.Error(), "context canceled")
@@ -339,10 +320,9 @@ func TestOAuthService_ContextCancellation(t *testing.T) {
 
 	// Test context cancellation for RefreshToken
 	t.Run("RefreshToken context cancellation", func(t *testing.T) {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			// Simulate slow response
 			<-r.Context().Done()
-			return
 		}))
 		defer server.Close()
 
@@ -353,7 +333,8 @@ func TestOAuthService_ContextCancellation(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel() // Cancel immediately
 
-		token, _, err := client.OAuth.RefreshToken(ctx, "refresh-token", "client")
+		token, resp, err := client.OAuth.RefreshToken(ctx, "refresh-token", testCancelClientID)
+		defer closeBody(resp)
 		assert.Error(t, err)
 		assert.Nil(t, token)
 		assert.Contains(t, err.Error(), "context canceled")

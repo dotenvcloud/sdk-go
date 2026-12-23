@@ -33,14 +33,16 @@ type versionContentEnvelope struct {
 }
 
 // List returns the version history for a level (deepest of project/target/environment).
-func (s *SecretVersionsService) List(ctx context.Context, project, target, environment string, opts *VersionListOptions) ([]*SecretVersion, *Meta, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *SecretVersionsService) List(
+	ctx context.Context, project, target, environment string, opts *VersionListOptions,
+) ([]*SecretVersion, *Meta, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions", s.client.organization)
 
-	body := map[string]interface{}{"project": project}
+	body := map[string]any{"project": project}
 	if target != "" {
 		body["target"] = target
 	}
@@ -68,9 +70,9 @@ func (s *SecretVersionsService) List(ctx context.Context, project, target, envir
 	}
 
 	versions := make([]*SecretVersion, 0, len(env.Data))
-	for _, d := range env.Data {
-		v := d.Attributes
-		v.ID = d.ID
+	for i := range env.Data {
+		v := env.Data[i].Attributes
+		v.ID = env.Data[i].ID
 		versions = append(versions, &v)
 	}
 
@@ -79,8 +81,8 @@ func (s *SecretVersionsService) List(ctx context.Context, project, target, envir
 
 // Get fetches a single version including its encrypted content and key descriptor.
 func (s *SecretVersionsService) Get(ctx context.Context, versionID string) (*SecretVersionContent, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s", s.client.organization, versionID)
 
@@ -108,12 +110,12 @@ func (s *SecretVersionsService) Get(ctx context.Context, versionID string) (*Sec
 // Restore restores a version (append-only). For client-managed old-key versions
 // pass req with the re-encrypted Content and current-key KeyProof; otherwise nil.
 func (s *SecretVersionsService) Restore(ctx context.Context, versionID string, req *RestoreVersionRequest) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s/restore", s.client.organization, versionID)
 
-	var body interface{}
+	var body any
 	if req != nil {
 		body = req
 	}
@@ -128,8 +130,8 @@ func (s *SecretVersionsService) Restore(ctx context.Context, versionID string, r
 
 // Delete removes a single version.
 func (s *SecretVersionsService) Delete(ctx context.Context, versionID string) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s", s.client.organization, versionID)
 
@@ -144,8 +146,8 @@ func (s *SecretVersionsService) Delete(ctx context.Context, versionID string) (*
 // PurgeHistory deletes version history for a level or the whole project,
 // returning the number of versions purged.
 func (s *SecretVersionsService) PurgeHistory(ctx context.Context, req PurgeHistoryRequest) (int, *http.Response, error) {
-	if s.client.organization == "" {
-		return 0, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return 0, nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/purge", s.client.organization)
 

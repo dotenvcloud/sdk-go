@@ -11,32 +11,32 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-func captureBody(t *testing.T, reply string, status int) (*dotenv.Client, func() map[string]interface{}, func()) {
+func captureBody(t *testing.T, reply string, status int) (client *dotenv.Client, body func() map[string]any, done func()) {
 	t.Helper()
-	var body map[string]interface{}
-	client, server := newSecretsTestClient(func(w http.ResponseWriter, r *http.Request) {
+	var captured map[string]any
+	client, server := newOrgTestServer(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(raw, &body)
+		_ = json.Unmarshal(raw, &captured)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(reply))
 	})
-	return client, func() map[string]interface{} { return body }, server.Close
+	return client, func() map[string]any { return captured }, server.Close
 }
 
 func TestStoreSecretsWithProofsSendsBothProofs(t *testing.T) {
 	client, body, done := captureBody(t, `{"data":{"type":"secrets"},"message":"ok"}`, 200)
 	defer done()
 
-	resp, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", "CIPHER",
-		dotenv.KeyProofs{Legacy: "LEGACY", V2: "v2:NEW"}, true)
+	resp, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", testCiphertext,
+		dotenv.KeyProofs{Legacy: testLegacyProof, V2: testV2Proof}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 
 	b := body()
-	if b["key_proof"] != "LEGACY" || b["key_proof_v2"] != "v2:NEW" || b["no_backup"] != true {
+	if b["key_proof"] != testLegacyProof || b["key_proof_v2"] != testV2Proof || b["no_backup"] != true {
 		t.Fatalf("body = %v", b)
 	}
 }
@@ -46,14 +46,14 @@ func TestSubmitReencryptedHistoryWithProofsSendsBothProofs(t *testing.T) {
 	defer done()
 
 	_, _, resp, err := client.Encryption.SubmitReencryptedHistoryWithProofs(context.Background(), "p",
-		[]dotenv.ReencryptedVersion{{ID: 1, Content: "C"}}, dotenv.KeyProofs{Legacy: "LEGACY", V2: "v2:NEW"})
+		[]dotenv.ReencryptedVersion{{ID: 1, Content: "C"}}, dotenv.KeyProofs{Legacy: testLegacyProof, V2: testV2Proof})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 
 	b := body()
-	if b["key_proof"] != "LEGACY" || b["key_proof_v2"] != "v2:NEW" {
+	if b["key_proof"] != testLegacyProof || b["key_proof_v2"] != testV2Proof {
 		t.Fatalf("body = %v", b)
 	}
 }
@@ -62,7 +62,8 @@ func TestClientOutdatedErrorIsMapped(t *testing.T) {
 	client, _, done := captureBody(t, `{"error":"key_proof_client_outdated","message":"update"}`, 422)
 	defer done()
 
-	_, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", "C", dotenv.KeyProofs{Legacy: "L"}, false)
+	resp, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", "C", dotenv.KeyProofs{Legacy: "L"}, false)
+	defer closeBody(resp)
 	if !errors.Is(err, dotenv.ErrKeyProofClientOutdated) {
 		t.Fatalf("err = %v, want ErrKeyProofClientOutdated", err)
 	}

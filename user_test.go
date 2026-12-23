@@ -2,8 +2,6 @@ package dotenv_test
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,50 +13,116 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
+type testResourceID struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type testRelationship struct {
+	Data []testResourceID `json:"data"`
+}
+
+type testUserOrgAttributes struct {
+	ULID string `json:"ulid"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+	Role string `json:"role"`
+}
+
+type testUserAttributes struct {
+	Name       string    `json:"name"`
+	Email      string    `json:"email"`
+	IsVerified bool      `json:"is_verified"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+func userResponse(user *dotenv.User, orgs []dotenv.UserOrganization) dotenv.JSONAPIResponse {
+	included := make([]any, 0, len(orgs))
+	relationships := make([]testResourceID, 0, len(orgs))
+	for _, org := range orgs {
+		included = append(included, dotenv.JSONAPIData{
+			Type:       testTypeOrganizations,
+			ID:         org.ID,
+			Attributes: testUserOrgAttributes{ULID: org.ULID, Name: org.Name, Slug: org.Slug, Role: org.Role},
+		})
+		relationships = append(relationships, testResourceID{Type: testTypeOrganizations, ID: org.ID})
+	}
+
+	return dotenv.JSONAPIResponse{
+		Data: dotenv.JSONAPIData{
+			Type: "users",
+			ID:   user.ID,
+			Attributes: testUserAttributes{
+				Name:       user.Name,
+				Email:      user.Email,
+				IsVerified: user.IsVerified,
+				CreatedAt:  user.CreatedAt,
+				UpdatedAt:  user.UpdatedAt,
+			},
+			Relationships: map[string]any{
+				testTypeOrganizations: testRelationship{Data: relationships},
+			},
+		},
+		Included: included,
+	}
+}
+
+func newTestUser(id, email, name string, verified bool) *dotenv.User {
+	now := time.Now().UTC().Round(time.Second)
+	return &dotenv.User{ID: id, Email: email, Name: name, IsVerified: verified, CreatedAt: now, UpdatedAt: now}
+}
+
+func newTestUserOrg(id, ulid, name, slug, role string, joinedAgo time.Duration) dotenv.UserOrganization {
+	return dotenv.UserOrganization{
+		ID:       id,
+		ULID:     ulid,
+		Name:     name,
+		Slug:     slug,
+		Role:     role,
+		JoinedAt: time.Now().Add(-joinedAgo).UTC().Round(time.Second),
+	}
+}
+
+func newUserServer(t *testing.T, status int, user *dotenv.User, orgs []dotenv.UserOrganization) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/user", r.URL.Path)
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.NotEmpty(t, r.Header.Get("Authorization"))
+
+		w.Header().Set("Content-Type", testContentType)
+		w.WriteHeader(status)
+
+		switch {
+		case user != nil:
+			writeJSON(t, w, userResponse(user, orgs))
+		case status >= http.StatusBadRequest:
+			writeAPIError(t, w, status)
+		}
+	}))
+}
+
 func TestUserService_GetAuthenticatedUser(t *testing.T) {
 	tests := []struct {
 		name              string
-		organization      string
 		mockUser          *dotenv.User
 		mockOrganizations []dotenv.UserOrganization
 		mockStatusCode    int
-		mockAuth          bool
 		wantErr           bool
 		checkError        func(t *testing.T, err error)
 	}{
 		{
-			name:         "successful user retrieval",
-			organization: "test-org",
-			mockUser: &dotenv.User{
-				ID:         "user-123",
-				Email:      "test@example.com",
-				Name:       "Test User",
-				IsVerified: true,
-				CreatedAt:  time.Now().UTC().Round(time.Second),
-				UpdatedAt:  time.Now().UTC().Round(time.Second),
-			},
+			name:     "successful user retrieval",
+			mockUser: newTestUser("user-123", "test@example.com", "Test User", true),
 			mockOrganizations: []dotenv.UserOrganization{
-				{
-					ID:       "org-123",
-					Name:     "Test Organization",
-					Slug:     "test-org",
-					Role:     "owner",
-					JoinedAt: time.Now().UTC().Round(time.Second),
-				},
-				{
-					ID:       "org-456",
-					Name:     "Another Org",
-					Slug:     "another-org",
-					Role:     "member",
-					JoinedAt: time.Now().UTC().Round(time.Second),
-				},
+				newTestUserOrg(testOrgID, "", testOrgName, testOrgSlug, testRoleOwner, 0),
+				newTestUserOrg(testOtherOrgID, "", "Another Org", testOtherOrgSlug, testRoleMember, 0),
 			},
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
 			name:           "unauthorized user",
-			organization:   "test-org",
 			mockStatusCode: http.StatusUnauthorized,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -66,23 +130,13 @@ func TestUserService_GetAuthenticatedUser(t *testing.T) {
 			},
 		},
 		{
-			name:         "user without organizations",
-			organization: "test-org",
-			mockUser: &dotenv.User{
-				ID:         "user-456",
-				Email:      "noorg@example.com",
-				Name:       "No Org User",
-				IsVerified: false,
-				CreatedAt:  time.Now().UTC().Round(time.Second),
-				UpdatedAt:  time.Now().UTC().Round(time.Second),
-			},
+			name:              "user without organizations",
+			mockUser:          newTestUser("user-456", "noorg@example.com", "No Org User", false),
 			mockOrganizations: []dotenv.UserOrganization{},
 			mockStatusCode:    http.StatusOK,
-			wantErr:           false,
 		},
 		{
 			name:           "forbidden access",
-			organization:   "test-org",
 			mockStatusCode: http.StatusForbidden,
 			wantErr:        true,
 			checkError: func(t *testing.T, err error) {
@@ -93,98 +147,11 @@ func TestUserService_GetAuthenticatedUser(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/api/v1/user", r.URL.Path)
-				assert.Equal(t, "GET", r.Method)
-
-				// Verify authentication header
-				authHeader := r.Header.Get("Authorization")
-				assert.NotEmpty(t, authHeader)
-
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(tt.mockStatusCode)
-
-				if tt.mockUser != nil {
-					// Create a proper JSON:API response structure with included organizations
-					type includeItem struct {
-						Type       string `json:"type"`
-						ID         string `json:"id"`
-						Attributes struct {
-							ULID string `json:"ulid"`
-							Name string `json:"name"`
-							Slug string `json:"slug"`
-							Role string `json:"role"`
-						} `json:"attributes"`
-					}
-
-					included := make([]includeItem, 0, len(tt.mockOrganizations))
-					orgRelationships := make([]map[string]interface{}, 0, len(tt.mockOrganizations))
-
-					for _, org := range tt.mockOrganizations {
-						included = append(included, includeItem{
-							Type: "organizations",
-							ID:   org.ID,
-							Attributes: struct {
-								ULID string `json:"ulid"`
-								Name string `json:"name"`
-								Slug string `json:"slug"`
-								Role string `json:"role"`
-							}{
-								ULID: org.ULID,
-								Name: org.Name,
-								Slug: org.Slug,
-								Role: org.Role,
-							},
-						})
-
-						orgRelationships = append(orgRelationships, map[string]interface{}{
-							"type": "organizations",
-							"id":   org.ID,
-						})
-					}
-
-					response := map[string]interface{}{
-						"data": map[string]interface{}{
-							"type": "users",
-							"id":   tt.mockUser.ID,
-							"attributes": map[string]interface{}{
-								"name":        tt.mockUser.Name,
-								"email":       tt.mockUser.Email,
-								"is_verified": tt.mockUser.IsVerified,
-								"created_at":  tt.mockUser.CreatedAt,
-								"updated_at":  tt.mockUser.UpdatedAt,
-							},
-							"relationships": map[string]interface{}{
-								"organizations": map[string]interface{}{
-									"data": orgRelationships,
-								},
-							},
-						},
-						"included": included,
-					}
-					json.NewEncoder(w).Encode(response)
-				} else if tt.mockStatusCode >= 400 {
-					// Send error response
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{
-							{
-								Status: fmt.Sprintf("%d", tt.mockStatusCode),
-								Title:  http.StatusText(tt.mockStatusCode),
-								Detail: "Error occurred",
-							},
-						},
-					}
-					json.NewEncoder(w).Encode(errorResp)
-				}
-			}))
+			server := newUserServer(t, tt.mockStatusCode, tt.mockUser, tt.mockOrganizations)
 			defer server.Close()
 
-			client := dotenv.NewClient(
-				dotenv.WithAPIKey("test-key"),
-				dotenv.WithBaseURL(server.URL),
-			)
-
-			user, orgs, resp, err := client.User.GetAuthenticatedUser(context.Background())
+			user, orgs, resp, err := newTestClient(server).User.GetAuthenticatedUser(context.Background())
+			defer closeBody(resp)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -193,50 +160,42 @@ func TestUserService_GetAuthenticatedUser(t *testing.T) {
 				if tt.checkError != nil {
 					tt.checkError(t, err)
 				}
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, user)
-				require.NotNil(t, orgs)
-				require.NotNil(t, resp)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, user)
+			require.NotNil(t, orgs)
+			require.NotNil(t, resp)
 
-				// Verify user data
-				assert.Equal(t, tt.mockUser.ID, user.ID)
-				assert.Equal(t, tt.mockUser.Email, user.Email)
-				assert.Equal(t, tt.mockUser.Name, user.Name)
-				assert.Equal(t, tt.mockUser.IsVerified, user.IsVerified)
-				assert.WithinDuration(t, tt.mockUser.CreatedAt, user.CreatedAt, time.Second)
-				assert.WithinDuration(t, tt.mockUser.UpdatedAt, user.UpdatedAt, time.Second)
+			assert.Equal(t, tt.mockUser.ID, user.ID)
+			assert.Equal(t, tt.mockUser.Email, user.Email)
+			assert.Equal(t, tt.mockUser.Name, user.Name)
+			assert.Equal(t, tt.mockUser.IsVerified, user.IsVerified)
+			assert.WithinDuration(t, tt.mockUser.CreatedAt, user.CreatedAt, time.Second)
+			assert.WithinDuration(t, tt.mockUser.UpdatedAt, user.UpdatedAt, time.Second)
 
-				// Verify organizations
-				assert.Equal(t, len(tt.mockOrganizations), len(orgs))
-				for i, org := range orgs {
-					assert.Equal(t, tt.mockOrganizations[i].ID, org.ID)
-					assert.Equal(t, tt.mockOrganizations[i].Name, org.Name)
-					assert.Equal(t, tt.mockOrganizations[i].Slug, org.Slug)
-					assert.Equal(t, tt.mockOrganizations[i].Role, org.Role)
-				}
+			assert.Equal(t, len(tt.mockOrganizations), len(orgs))
+			for i, org := range orgs {
+				assert.Equal(t, tt.mockOrganizations[i].ID, org.ID)
+				assert.Equal(t, tt.mockOrganizations[i].Name, org.Name)
+				assert.Equal(t, tt.mockOrganizations[i].Slug, org.Slug)
+				assert.Equal(t, tt.mockOrganizations[i].Role, org.Role)
 			}
 		})
 	}
 }
 
 func TestUserService_ContextCancellation(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Simulate slow response
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
-		return
 	}))
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-	)
-
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // Cancel immediately
+	cancel()
 
-	user, orgs, _, err := client.User.GetAuthenticatedUser(ctx)
+	user, orgs, resp, err := newTestClient(server).User.GetAuthenticatedUser(ctx)
+	defer closeBody(resp)
 	assert.Error(t, err)
 	assert.Nil(t, user)
 	assert.Nil(t, orgs)
@@ -244,137 +203,34 @@ func TestUserService_ContextCancellation(t *testing.T) {
 }
 
 func TestUserService_WithMultipleOrganizationRoles(t *testing.T) {
-	mockUser := &dotenv.User{
-		ID:         "user-789",
-		Email:      "multi@example.com",
-		Name:       "Multi Org User",
-		IsVerified: true,
-		CreatedAt:  time.Now().UTC().Round(time.Second),
-		UpdatedAt:  time.Now().UTC().Round(time.Second),
-	}
-
+	const day = 24 * time.Hour
+	mockUser := newTestUser("user-789", "multi@example.com", "Multi Org User", true)
 	mockOrganizations := []dotenv.UserOrganization{
-		{
-			ID:       "org-001",
-			ULID:     "01HQNWK1XQXQY1XQXQY1XQXQY1",
-			Name:     "Owner Organization",
-			Slug:     "owner-org",
-			Role:     "owner",
-			JoinedAt: time.Now().Add(-365 * 24 * time.Hour).UTC().Round(time.Second),
-		},
-		{
-			ID:       "org-002",
-			ULID:     "01HQNWK1XQXQY1XQXQY1XQXQY2",
-			Name:     "Admin Organization",
-			Slug:     "admin-org",
-			Role:     "admin",
-			JoinedAt: time.Now().Add(-180 * 24 * time.Hour).UTC().Round(time.Second),
-		},
-		{
-			ID:       "org-003",
-			ULID:     "01HQNWK1XQXQY1XQXQY1XQXQY3",
-			Name:     "Member Organization",
-			Slug:     "member-org",
-			Role:     "member",
-			JoinedAt: time.Now().Add(-30 * 24 * time.Hour).UTC().Round(time.Second),
-		},
-		{
-			ID:       "org-004",
-			ULID:     "01HQNWK1XQXQY1XQXQY1XQXQY4",
-			Name:     "Viewer Organization",
-			Slug:     "viewer-org",
-			Role:     "viewer",
-			JoinedAt: time.Now().Add(-7 * 24 * time.Hour).UTC().Round(time.Second),
-		},
+		newTestUserOrg("org-001", testOrgULID, "Owner Organization", "owner-org", testRoleOwner, 365*day),
+		newTestUserOrg("org-002", "01HQNWK1XQXQY1XQXQY1XQXQY2", "Admin Organization", "admin-org", "admin", 180*day),
+		newTestUserOrg("org-003", "01HQNWK1XQXQY1XQXQY1XQXQY3", "Member Organization", "member-org", testRoleMember, 30*day),
+		newTestUserOrg("org-004", "01HQNWK1XQXQY1XQXQY1XQXQY4", "Viewer Organization", "viewer-org", "viewer", 7*day),
 	}
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Create included organizations
-		type includeItem struct {
-			Type       string `json:"type"`
-			ID         string `json:"id"`
-			Attributes struct {
-				ULID string `json:"ulid"`
-				Name string `json:"name"`
-				Slug string `json:"slug"`
-				Role string `json:"role"`
-			} `json:"attributes"`
-		}
-
-		included := make([]includeItem, 0, len(mockOrganizations))
-		orgRelationships := make([]map[string]interface{}, 0, len(mockOrganizations))
-
-		for _, org := range mockOrganizations {
-			included = append(included, includeItem{
-				Type: "organizations",
-				ID:   org.ID,
-				Attributes: struct {
-					ULID string `json:"ulid"`
-					Name string `json:"name"`
-					Slug string `json:"slug"`
-					Role string `json:"role"`
-				}{
-					ULID: org.ULID,
-					Name: org.Name,
-					Slug: org.Slug,
-					Role: org.Role,
-				},
-			})
-
-			orgRelationships = append(orgRelationships, map[string]interface{}{
-				"type": "organizations",
-				"id":   org.ID,
-			})
-		}
-
-		response := map[string]interface{}{
-			"data": map[string]interface{}{
-				"type": "users",
-				"id":   mockUser.ID,
-				"attributes": map[string]interface{}{
-					"name":        mockUser.Name,
-					"email":       mockUser.Email,
-					"is_verified": mockUser.IsVerified,
-					"created_at":  mockUser.CreatedAt,
-					"updated_at":  mockUser.UpdatedAt,
-				},
-				"relationships": map[string]interface{}{
-					"organizations": map[string]interface{}{
-						"data": orgRelationships,
-					},
-				},
-			},
-			"included": included,
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(response)
-	}))
+	server := newUserServer(t, http.StatusOK, mockUser, mockOrganizations)
 	defer server.Close()
 
-	client := dotenv.NewClient(
-		dotenv.WithAPIKey("test-key"),
-		dotenv.WithBaseURL(server.URL),
-	)
-
-	user, orgs, resp, err := client.User.GetAuthenticatedUser(context.Background())
+	user, orgs, resp, err := newTestClient(server).User.GetAuthenticatedUser(context.Background())
+	defer closeBody(resp)
 	require.NoError(t, err)
 	require.NotNil(t, user)
 	require.NotNil(t, orgs)
 	require.NotNil(t, resp)
 
-	// Verify we got all organizations with different roles
 	assert.Equal(t, 4, len(orgs))
 
-	// Verify each organization and role
 	roles := make(map[string]string)
 	for _, org := range orgs {
 		roles[org.Slug] = org.Role
 	}
 
-	assert.Equal(t, "owner", roles["owner-org"])
+	assert.Equal(t, testRoleOwner, roles["owner-org"])
 	assert.Equal(t, "admin", roles["admin-org"])
-	assert.Equal(t, "member", roles["member-org"])
+	assert.Equal(t, testRoleMember, roles["member-org"])
 	assert.Equal(t, "viewer", roles["viewer-org"])
 }

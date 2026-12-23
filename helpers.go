@@ -38,7 +38,7 @@ func addOptions(s string, opts *ListOptions) string {
 }
 
 // mapToStruct converts a map to a struct using JSON marshal/unmarshal
-func mapToStruct(m map[string]interface{}, v interface{}) error {
+func mapToStruct(m map[string]any, v any) error {
 	// Handle time fields specially
 	rv := reflect.ValueOf(v).Elem()
 	rt := rv.Type()
@@ -51,10 +51,10 @@ func mapToStruct(m map[string]interface{}, v interface{}) error {
 		}
 
 		// Get the JSON field name
-		jsonFieldName := strings.Split(jsonTag, ",")[0]
+		jsonFieldName, _, _ := strings.Cut(jsonTag, ",")
 
 		// Check if this is a time field
-		if field.Type == reflect.TypeOf(time.Time{}) {
+		if field.Type == reflect.TypeFor[time.Time]() {
 			if val, ok := m[jsonFieldName]; ok {
 				if strVal, ok := val.(string); ok {
 					// Try parsing different time formats
@@ -90,8 +90,42 @@ func mapToStruct(m map[string]interface{}, v interface{}) error {
 	return json.Unmarshal(data, v)
 }
 
+// decodeResource fills v from a JSON:API resource object, taking the ID from
+// the object and the remaining fields from its attributes.
+func decodeResource(data, v any) error {
+	obj, ok := data.(map[string]any)
+	if !ok {
+		return nil
+	}
+	attrs, ok := obj["attributes"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	if id, ok := obj["id"].(string); ok {
+		attrs["id"] = id
+	}
+	return mapToStruct(attrs, v)
+}
+
+// decodeResourceList decodes every resource object in a JSON:API data array.
+func decodeResourceList[T any](data any) ([]*T, error) {
+	items, _ := data.([]any)
+	out := make([]*T, 0, len(items))
+	for _, item := range items {
+		if _, ok := item.(map[string]any); !ok {
+			continue
+		}
+		v := new(T)
+		if err := decodeResource(item, v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // parseJSONResponse parses JSON from an HTTP response
-func parseJSONResponse(resp *http.Response, v interface{}) error {
+func parseJSONResponse(resp *http.Response, v any) error {
 	if resp == nil || resp.Body == nil {
 		return fmt.Errorf("nil response or body")
 	}
