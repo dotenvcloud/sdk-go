@@ -30,6 +30,9 @@ jobs:
       - name: Test
         run: go test -race -tags integration ./...
 
+      - name: Benchmarks compile and run once
+        run: go test -run '^$' -bench . -benchtime 1x ./...
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
