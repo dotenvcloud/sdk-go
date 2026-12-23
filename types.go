@@ -150,6 +150,8 @@ type StoreSecretsRequest struct {
 	// KeyProof proves the client holds the project's key (client-managed only);
 	// the server rejects a mismatch so a wrong key cannot corrupt secrets.
 	KeyProof string `json:"key_proof,omitempty"`
+	// KeyProofV2 is the v2 proof (see DeriveKeyProof).
+	KeyProofV2 string `json:"key_proof_v2,omitempty"`
 	// NoBackup skips writing a backup version for this write.
 	NoBackup bool `json:"no_backup,omitempty"`
 }
@@ -161,7 +163,7 @@ type ProjectCreateOptions struct {
 	StorageMode        string // "server" | "client" (empty defers to the server default)
 	EncryptionKey      string // server-managed: explicit key (else the server generates one)
 	KeyHint            string
-	KeyCheck           string // client-managed: base64 PBKDF2 proof
+	KeyCheck           string // client-managed: key proof (see GenerateKeyProof)
 	KeyCheckSalt       string // client-managed: base64 salt
 	KeyCheckIterations int    // client-managed: PBKDF2 iteration count
 }
@@ -231,8 +233,9 @@ type VersionListOptions struct {
 // RestoreVersionRequest carries the optional client re-encrypted content and the
 // current key proof, needed only when restoring a client-managed old-key version.
 type RestoreVersionRequest struct {
-	Content  string `json:"content,omitempty"`
-	KeyProof string `json:"key_proof,omitempty"`
+	Content    string `json:"content,omitempty"`
+	KeyProof   string `json:"key_proof,omitempty"`
+	KeyProofV2 string `json:"key_proof_v2,omitempty"`
 }
 
 // PurgeHistoryRequest purges version history for a level or the whole project.

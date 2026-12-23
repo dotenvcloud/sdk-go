@@ -99,30 +99,10 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 // StoreSecrets upserts the encrypted .env blob for a level (the deepest of
 // project/target/environment provided; target/environment may be empty).
 // content must already be encrypted — it is the inverse of the per-level
-// content returned by GetProjectSecrets. keyProof is the base64 PBKDF2 proof
-// for client-managed projects (empty for server-managed); the server rejects a
-// mismatch so a wrong key cannot silently corrupt secrets.
+// content returned by GetProjectSecrets. keyProof is sent as the pre-v2 proof;
+// use StoreSecretsWithProofs to send both formats.
 func (s *SecretsService) StoreSecrets(ctx context.Context, project, target, environment, content, keyProof string) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
-	}
-	ctx = withDeepestResource(ctx, project, target, environment)
-	u := fmt.Sprintf("/api/v1/%s/secrets/store", s.client.organization)
-
-	body := StoreSecretsRequest{
-		Project:     project,
-		Target:      target,
-		Environment: environment,
-		Content:     content,
-		KeyProof:    keyProof,
-	}
-
-	req, err := s.client.NewRequest(ctx, "POST", u, body)
-	if err != nil {
-		return nil, err
-	}
-
-	return s.client.Do(ctx, req, nil)
+	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{Legacy: keyProof}, false)
 }
 
 // withDeepestResource tags the request with the deepest hierarchy level
@@ -144,6 +124,12 @@ func withDeepestResource(ctx context.Context, project, target, environment strin
 // StoreSecretsWithOptions is StoreSecrets with a noBackup flag that skips writing
 // a backup version for this write.
 func (s *SecretsService) StoreSecretsWithOptions(ctx context.Context, project, target, environment, content, keyProof string, noBackup bool) (*http.Response, error) {
+	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{Legacy: keyProof}, noBackup)
+}
+
+// StoreSecretsWithProofs stores a level's encrypted blob, sending both key
+// proof formats (see DeriveKeyProofs) for client-managed projects.
+func (s *SecretsService) StoreSecretsWithProofs(ctx context.Context, project, target, environment, content string, proofs KeyProofs, noBackup bool) (*http.Response, error) {
 	if s.client.organization == "" {
 		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
 	}
@@ -155,7 +141,8 @@ func (s *SecretsService) StoreSecretsWithOptions(ctx context.Context, project, t
 		Target:      target,
 		Environment: environment,
 		Content:     content,
-		KeyProof:    keyProof,
+		KeyProof:    proofs.Legacy,
+		KeyProofV2:  proofs.V2,
 		NoBackup:    noBackup,
 	}
 

@@ -62,37 +62,16 @@ func TestKeyProofRoundTrip(t *testing.T) {
 	}
 }
 
-// Cross-language contract anchor. This exact base64 proof is also asserted by
-// the web app (apps/web EncryptionServiceTest) and the JS/PHP SDKs, locking
-// byte-identical PBKDF2 output across every consumer.
+// Pre-v2 proof format, still accepted for keys created before v2.
 //
 //	key="test-key-123", salt=base64(16 zero bytes), iterations=1000
-func TestKeyProofCrossLanguageVector(t *testing.T) {
-	got, err := DeriveKeyProof("test-key-123", "AAAAAAAAAAAAAAAAAAAAAA==", 1000)
+func TestLegacyKeyProofVector(t *testing.T) {
+	got, err := DeriveLegacyKeyProof("test-key-123", "AAAAAAAAAAAAAAAAAAAAAA==", 1000)
 	if err != nil {
-		t.Fatalf("DeriveKeyProof: %v", err)
+		t.Fatalf("DeriveLegacyKeyProof: %v", err)
 	}
 	const want = "NmvqZy0aWO8MAZ/l3xHShSRA3IRhdRwM6jCBBHDP+eE="
 	if got != want {
-		t.Fatalf("cross-language proof mismatch:\n got  %s\n want %s", got, want)
-	}
-}
-
-// The proof is computed over padKey(key), so a 64-char key and its first-32-char
-// truncation (which padKey maps to the same AES key) must produce the SAME proof.
-func TestKeyProofUsesPaddedKey(t *testing.T) {
-	const salt = "AAAAAAAAAAAAAAAAAAAAAA==" // 16 zero bytes, base64
-	const iters = 1000
-
-	full, err := DeriveKeyProof("52c7e8f043e61267076c35827d6c4be454c70ecac00bf10e79a56d703e32e123", salt, iters)
-	if err != nil {
-		t.Fatalf("DeriveKeyProof(full): %v", err)
-	}
-	truncated, err := DeriveKeyProof("52c7e8f043e61267076c35827d6c4be4", salt, iters)
-	if err != nil {
-		t.Fatalf("DeriveKeyProof(truncated): %v", err)
-	}
-	if full != truncated {
-		t.Fatalf("proof differs for padKey-equivalent keys: %s vs %s", full, truncated)
+		t.Fatalf("legacy proof mismatch:\n got  %s\n want %s", got, want)
 	}
 }
