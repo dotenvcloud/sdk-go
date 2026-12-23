@@ -85,6 +85,7 @@ func TestClient_SetTLSSkipVerify_PreservesWrapper(t *testing.T) {
 	client := dotenv.NewClient(
 		dotenv.WithAPIKey("k"),
 		dotenv.WithHTTPClient(hc),
+		dotenv.WithBaseURL("https://localhost"),
 	)
 	client.SetTLSSkipVerify(true)
 

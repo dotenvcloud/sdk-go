@@ -72,6 +72,8 @@ type Client struct {
 	httpClient   *http.Client
 	userAgent    string
 
+	insecureSkipVerify bool
+
 	// telemetrySecret HMAC-signs CLI telemetry requests (X-Telemetry-Signature).
 	// Embedded in the CLI at build time; empty in normal SDK use, in which case
 	// telemetry is sent unsigned.
@@ -116,12 +118,13 @@ func WithUserAgent(userAgent string) ClientOption {
 	}
 }
 
-// WithInsecureSkipVerify disables TLS certificate verification (for development
-// only). Mutates the existing httpClient.Transport so user-set timeouts and
-// wrapping round-trippers are preserved.
+// WithInsecureSkipVerify disables TLS certificate verification when the base
+// URL is a local host (localhost, loopback, .test, .local, .localhost); it is
+// ignored for any other host. Mutates the existing httpClient.Transport so
+// user-set timeouts and wrapping round-trippers are preserved.
 func WithInsecureSkipVerify() ClientOption {
 	return func(c *Client) {
-		applyTLSSkipVerify(c.httpClient, true)
+		c.insecureSkipVerify = true
 	}
 }
 
@@ -180,7 +183,7 @@ func NewClient(opts ...ClientOption) *Client {
 		opt(c)
 	}
 
-	if os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true" && isLocalHost(c.baseURL) {
+	if (c.insecureSkipVerify || os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true") && isLocalHost(c.baseURL) {
 		applyTLSSkipVerify(c.httpClient, true)
 	}
 
@@ -389,10 +392,14 @@ func (c *Client) IsUsingBearer() bool {
 	return c.authType == AuthTypeBearer
 }
 
-// SetTLSSkipVerify enables or disables TLS certificate verification. Mutates
+// SetTLSSkipVerify enables or disables TLS certificate verification. Skipping
+// is only honoured for a local base URL (see WithInsecureSkipVerify). Mutates
 // the existing transport so user-set timeouts and wrapping round-trippers
 // (e.g. retry decorators) are preserved.
 func (c *Client) SetTLSSkipVerify(skip bool) {
+	if skip && !isLocalHost(c.baseURL) {
+		return
+	}
 	applyTLSSkipVerify(c.httpClient, skip)
 }
 
@@ -418,18 +425,18 @@ func applyTLSSkipVerify(hc *http.Client, skip bool) {
 	if rt == nil {
 		// Wrapper doesn't implement Unwrap — chain can't be preserved.
 		hc.Transport = &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: skip},
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: skip}, // #nosec G402 -- callers gate skip on isLocalHost
 		}
 		return
 	}
 	if rt.TLSClientConfig == nil {
-		rt.TLSClientConfig = &tls.Config{InsecureSkipVerify: skip}
+		rt.TLSClientConfig = &tls.Config{InsecureSkipVerify: skip} // #nosec G402 -- callers gate skip on isLocalHost
 		return
 	}
 	// Clone before mutating so we don't silently flip InsecureSkipVerify on
 	// a tls.Config the caller shares with other clients.
 	cloned := rt.TLSClientConfig.Clone()
-	cloned.InsecureSkipVerify = skip
+	cloned.InsecureSkipVerify = skip // #nosec G402 -- callers gate skip on isLocalHost
 	rt.TLSClientConfig = cloned
 }
 
