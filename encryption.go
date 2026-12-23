@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -164,9 +166,9 @@ func (s *EncryptionService) RotateEncryptionKey(ctx context.Context, project str
 	return &key, resp, nil
 }
 
-// GetKeyHistory lists the project's encryption key versions, newest first. For
-// client-managed keys each entry carries the proof params so a caller can validate
-// a user-supplied old key with VerifyKeyProof before decrypting an old version.
+// GetKeyHistory lists the project's encryption key versions, newest first, with
+// each key's salt and iterations. Stored proofs are not returned; check an old
+// key by decrypting a version under it.
 func (s *EncryptionService) GetKeyHistory(ctx context.Context, project string) ([]*EncryptionKeyVersion, *http.Response, error) {
 	if s.client.organization == "" {
 		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
@@ -224,8 +226,15 @@ func (s *EncryptionService) ListPendingReencrypt(ctx context.Context, project st
 }
 
 // SubmitReencryptedHistory submits versions re-encrypted under the current key,
-// proven by keyProof, returning how many were updated and how many remain.
+// proven by keyProof (pre-v2 format), returning how many were updated and how
+// many remain. Use SubmitReencryptedHistoryWithProofs to send both formats.
 func (s *EncryptionService) SubmitReencryptedHistory(ctx context.Context, project string, versions []ReencryptedVersion, keyProof string) (updated, remaining int, resp *http.Response, err error) {
+	return s.SubmitReencryptedHistoryWithProofs(ctx, project, versions, KeyProofs{Legacy: keyProof})
+}
+
+// SubmitReencryptedHistoryWithProofs submits re-encrypted versions with both key
+// proof formats (see DeriveKeyProofs).
+func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(ctx context.Context, project string, versions []ReencryptedVersion, proofs KeyProofs) (updated, remaining int, resp *http.Response, err error) {
 	if s.client.organization == "" {
 		return 0, 0, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
 	}
@@ -234,7 +243,10 @@ func (s *EncryptionService) SubmitReencryptedHistory(ctx context.Context, projec
 
 	body := map[string]interface{}{
 		"versions":  versions,
-		"key_proof": keyProof,
+		"key_proof": proofs.Legacy,
+	}
+	if proofs.V2 != "" {
+		body["key_proof_v2"] = proofs.V2
 	}
 
 	req, err := s.client.NewRequest(ctx, "POST", u, body)
@@ -441,19 +453,12 @@ func padKey(key []byte) []byte {
 
 // --- Key proof: client-managed key verification ---
 //
-// Second cross-language crypto contract (alongside padKey). For client-managed
-// projects the server never holds the key, so it cannot validate a pushed key
-// directly. Instead the client derives a one-way PROOF; the server stores it and
-// compares on every write (like a password verifier), rejecting mismatches so a
-// mistyped/wrong key can never silently corrupt the project's secrets.
+// The server never holds a client-managed key, so it stores a one-way proof and
+// compares it on every write. Cross-language contract (web PHP, browser JS and
+// the SDKs, pinned by testdata/key-proof-v2-vectors.json):
 //
-// The proof is computed over the EFFECTIVE 32-byte AES key (padKey(key)), NOT the
-// raw string — so it matches exactly when the real encryption key matches. PHP
-// (hash_pbkdf2) and JS (WebCrypto deriveBits) MUST produce byte-identical output:
-//
-//	derived = padKey(key)                                   // 32 bytes
-//	proof   = PBKDF2-HMAC-SHA256(derived, salt, iterations, dkLen=32)
-//	wire    = base64(salt), base64(proof), iterations
+//	dataKey = DeriveDataKey(key, salt, iterations)
+//	proof   = "v2:" + base64(HMAC-SHA256(dataKey, "dotenv:key-proof:v2"))
 
 // KeyProofIterations is the platform-fixed PBKDF2 iteration count for key proofs.
 const KeyProofIterations = 600000
@@ -461,12 +466,32 @@ const KeyProofIterations = 600000
 const (
 	keyProofSaltLen = 16
 	keyProofDKLen   = 32
+	keyProofPrefix  = "v2:"
+	keyProofMessage = "dotenv:key-proof:v2"
 )
 
-// DeriveKeyProof computes the base64 key proof for a key string given a
-// base64-encoded salt and an iteration count. A zero/negative iteration count
-// falls back to KeyProofIterations. Used when VERIFYING a key before a push.
+// KeyProofs carries both proof formats sent on writes: Legacy verifies keys
+// created before v2 (and lets the server upgrade them), V2 verifies the rest.
+type KeyProofs struct {
+	Legacy string
+	V2     string
+}
+
+// DeriveKeyProof computes the v2 key proof for a key string given a base64
+// salt and an iteration count (zero/negative falls back to KeyProofIterations).
 func DeriveKeyProof(key, saltB64 string, iterations int) (string, error) {
+	dataKey, err := DeriveDataKey(key, saltB64, iterations)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, dataKey)
+	mac.Write([]byte(keyProofMessage))
+	return keyProofPrefix + base64.StdEncoding.EncodeToString(mac.Sum(nil)), nil
+}
+
+// DeriveLegacyKeyProof computes the pre-v2 proof format, still accepted for
+// keys created before v2.
+func DeriveLegacyKeyProof(key, saltB64 string, iterations int) (string, error) {
 	salt, err := base64.StdEncoding.DecodeString(saltB64)
 	if err != nil {
 		return "", fmt.Errorf("invalid key proof salt: %w", err)
@@ -479,6 +504,19 @@ func DeriveKeyProof(key, saltB64 string, iterations int) (string, error) {
 		return "", fmt.Errorf("derive key proof: %w", err)
 	}
 	return base64.StdEncoding.EncodeToString(proof), nil
+}
+
+// DeriveKeyProofs computes both proof formats for a write.
+func DeriveKeyProofs(key, saltB64 string, iterations int) (KeyProofs, error) {
+	legacy, err := DeriveLegacyKeyProof(key, saltB64, iterations)
+	if err != nil {
+		return KeyProofs{}, err
+	}
+	v2, err := DeriveKeyProof(key, saltB64, iterations)
+	if err != nil {
+		return KeyProofs{}, err
+	}
+	return KeyProofs{Legacy: legacy, V2: v2}, nil
 }
 
 // dataKeyDKLen is the AES-256 key length (bytes) derived for client-managed
@@ -521,27 +559,32 @@ func DeriveDataKey(passphrase, saltB64 string, iterations int) ([]byte, error) {
 	return key, nil
 }
 
-// GenerateKeyProof creates a fresh random salt and the matching proof for a key
-// string, returning base64 salt, base64 proof and the iteration count. Used when
-// ESTABLISHING a client-managed key (project create / key rotation).
+// GenerateKeyProof creates a fresh random salt and the matching v2 proof for a
+// key string. Used when ESTABLISHING a client-managed key (project create / key
+// rotation).
 func GenerateKeyProof(key string) (saltB64, proofB64 string, iterations int, err error) {
 	salt := make([]byte, keyProofSaltLen)
 	if _, err = io.ReadFull(rand.Reader, salt); err != nil {
 		return "", "", 0, err
 	}
-	proof, err := pbkdf2.Key(sha256.New, string(padKey([]byte(key))), salt, KeyProofIterations, keyProofDKLen)
+	saltB64 = base64.StdEncoding.EncodeToString(salt)
+	proofB64, err = DeriveKeyProof(key, saltB64, KeyProofIterations)
 	if err != nil {
 		return "", "", 0, err
 	}
-	return base64.StdEncoding.EncodeToString(salt), base64.StdEncoding.EncodeToString(proof), KeyProofIterations, nil
+	return saltB64, proofB64, KeyProofIterations, nil
 }
 
-// VerifyKeyProof reports whether key matches the stored proof for the given salt
-// and iteration count, using a constant-time comparison. Used to validate a
+// VerifyKeyProof reports whether key matches a stored proof (either format) for
+// the given salt and iteration count, using a constant-time comparison. Used to validate a
 // user-supplied old key locally (against a key-history descriptor) before
 // attempting to decrypt an old version — a wrong key is rejected up front.
 func VerifyKeyProof(key, saltB64 string, iterations int, expectedProofB64 string) (bool, error) {
-	got, err := DeriveKeyProof(key, saltB64, iterations)
+	derive := DeriveLegacyKeyProof
+	if strings.HasPrefix(expectedProofB64, keyProofPrefix) {
+		derive = DeriveKeyProof
+	}
+	got, err := derive(key, saltB64, iterations)
 	if err != nil {
 		return false, err
 	}

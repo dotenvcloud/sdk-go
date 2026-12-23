@@ -53,6 +53,10 @@ var (
 	// project has no key verification configured yet (re-establish its key).
 	ErrKeyProofRequired = errors.New("project has no key verification configured")
 
+	// ErrKeyProofClientOutdated — server returned `key_proof_client_outdated`:
+	// the project's key uses the v2 proof and none was sent.
+	ErrKeyProofClientOutdated = errors.New("project key needs a newer client; update the dotEnv CLI or SDK")
+
 	// ErrKeyVersionConflict — server returned `key_version_conflict`: a re-encrypt
 	// submission raced a rotation; refetch the pending set and retry.
 	ErrKeyVersionConflict = errors.New("key version conflict; refetch pending versions and retry")
@@ -80,6 +84,7 @@ var errCodeMap = map[string]error{
 	"no_active_encryption_key":      ErrNoActiveEncryptionKey,
 	"key_proof_mismatch":            ErrKeyProofMismatch,
 	"key_proof_required":            ErrKeyProofRequired,
+	"key_proof_client_outdated":     ErrKeyProofClientOutdated,
 	"key_version_conflict":          ErrKeyVersionConflict,
 	"content_required_for_old_key":  ErrContentRequiredForOldKey,
 	"version_protected":             ErrVersionProtected,

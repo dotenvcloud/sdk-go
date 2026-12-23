@@ -97,8 +97,10 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `GetKeyHistory(ctx, project)` - List encryption key version history
 - `RotateEncryptionKey(ctx, project, opts)` - Rotate a server-managed key
 - `RotateClientKeys(ctx, project, req)` - Rotate a client-managed key
-- `ListPendingReencrypt(ctx, project, limit)` / `SubmitReencryptedHistory(...)` - Client-driven history re-encryption
-- `VerifyKeyProof(key, salt, iterations, proof)` - Validate a key against a stored proof
+- `ListPendingReencrypt(ctx, project, limit)` / `SubmitReencryptedHistoryWithProofs(...)` - Client-driven history re-encryption
+- `DeriveKeyProofs(key, salt, iterations)` - Both key proof formats to send on writes (`StoreSecretsWithProofs`, `SubmitReencryptedHistoryWithProofs`)
+- `GenerateKeyProof(key)` - Salt and v2 proof for a new client-managed key
+- `VerifyKeyProof(key, salt, iterations, proof)` - Validate a key against a proof in either format
 
 ### Secret Versions
 - `SecretVersions.List(ctx, project, target, environment, opts)` - List backup version history
