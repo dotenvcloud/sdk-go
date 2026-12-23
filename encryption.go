@@ -32,8 +32,8 @@ type EncryptionService struct {
 // KeyCheckIterations) instead of a key. Callers decide whether they need to
 // resolve a client key based on Managed/IsClientManaged.
 func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string) (*EncryptionKey, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key", s.client.organization, project)
@@ -60,29 +60,7 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 				}
 
 				if keyData, ok := contentData["key"].(map[string]interface{}); ok {
-					if managed, ok := keyData["managed"].(string); ok {
-						key.Managed = managed
-						key.IsClientManaged = managed == "client"
-					}
-					// Server-managed only.
-					if keyStr, ok := keyData["key"].(string); ok {
-						key.Key = keyStr
-					}
-					// Client-managed only: proof params (never the key).
-					if salt, ok := keyData["key_check_salt"].(string); ok {
-						key.KeyCheckSalt = salt
-					}
-					if iters, ok := keyData["key_check_iterations"].(float64); ok {
-						key.KeyCheckIterations = int(iters)
-					}
-					if version, ok := keyData["version"].(float64); ok {
-						key.Version = int(version)
-					}
-					if createdAt, ok := keyData["created_at"].(string); ok {
-						if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
-							key.CreatedAt = t
-						}
-					}
+					applyKeyDescriptor(key, keyData)
 				}
 			}
 		}
@@ -96,6 +74,32 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 	return key, resp, nil
 }
 
+func applyKeyDescriptor(key *EncryptionKey, keyData map[string]interface{}) {
+	if managed, ok := keyData["managed"].(string); ok {
+		key.Managed = managed
+		key.IsClientManaged = managed == "client"
+	}
+	// Server-managed only.
+	if keyStr, ok := keyData["key"].(string); ok {
+		key.Key = keyStr
+	}
+	// Client-managed only: proof params (never the key).
+	if salt, ok := keyData["key_check_salt"].(string); ok {
+		key.KeyCheckSalt = salt
+	}
+	if iters, ok := keyData["key_check_iterations"].(float64); ok {
+		key.KeyCheckIterations = int(iters)
+	}
+	if version, ok := keyData["version"].(float64); ok {
+		key.Version = int(version)
+	}
+	if createdAt, ok := keyData["created_at"].(string); ok {
+		if t, err := time.Parse(time.RFC3339, createdAt); err == nil {
+			key.CreatedAt = t
+		}
+	}
+}
+
 // RotateClientKeys rotates a client-managed key: the client re-encrypts the
 // current secrets under a new key and submits them with the new key's proof. The
 // server rolls over to a new key row, preserving the old one so historical
@@ -103,8 +107,8 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 // historical versions onto the new key (drive the move via ListPendingReencrypt /
 // SubmitReencryptedHistory).
 func (s *EncryptionService) RotateClientKeys(ctx context.Context, project string, req ClientKeyRotationRequest) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/secrets/rotate-client-keys", s.client.organization, project)
@@ -119,9 +123,11 @@ func (s *EncryptionService) RotateClientKeys(ctx context.Context, project string
 
 // RotateEncryptionKey rotates a server-managed key. Set opts.HistoryPolicy to
 // "re_encrypt" to re-encrypt historical versions onto the new key server-side.
-func (s *EncryptionService) RotateEncryptionKey(ctx context.Context, project string, opts *RotateOptions) (*EncryptionKey, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *EncryptionService) RotateEncryptionKey(
+	ctx context.Context, project string, opts *RotateOptions,
+) (*EncryptionKey, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key/rotate", s.client.organization, project)
@@ -170,8 +176,8 @@ func (s *EncryptionService) RotateEncryptionKey(ctx context.Context, project str
 // each key's salt and iterations. Stored proofs are not returned; check an old
 // key by decrypting a version under it.
 func (s *EncryptionService) GetKeyHistory(ctx context.Context, project string) ([]*EncryptionKeyVersion, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key/history", s.client.organization, project)
@@ -194,9 +200,11 @@ func (s *EncryptionService) GetKeyHistory(ctx context.Context, project string) (
 
 // ListPendingReencrypt returns up to limit client-managed historical versions
 // awaiting re-encryption onto the current key, plus the total remaining.
-func (s *EncryptionService) ListPendingReencrypt(ctx context.Context, project string, limit int) ([]PendingVersion, int, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, 0, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *EncryptionService) ListPendingReencrypt(
+	ctx context.Context, project string, limit int,
+) ([]PendingVersion, int, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, 0, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history/pending", s.client.organization, project)
@@ -228,15 +236,19 @@ func (s *EncryptionService) ListPendingReencrypt(ctx context.Context, project st
 // SubmitReencryptedHistory submits versions re-encrypted under the current key,
 // proven by keyProof (pre-v2 format), returning how many were updated and how
 // many remain. Use SubmitReencryptedHistoryWithProofs to send both formats.
-func (s *EncryptionService) SubmitReencryptedHistory(ctx context.Context, project string, versions []ReencryptedVersion, keyProof string) (updated, remaining int, resp *http.Response, err error) {
+func (s *EncryptionService) SubmitReencryptedHistory(
+	ctx context.Context, project string, versions []ReencryptedVersion, keyProof string,
+) (updated, remaining int, resp *http.Response, err error) {
 	return s.SubmitReencryptedHistoryWithProofs(ctx, project, versions, KeyProofs{Legacy: keyProof})
 }
 
 // SubmitReencryptedHistoryWithProofs submits re-encrypted versions with both key
 // proof formats (see DeriveKeyProofs).
-func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(ctx context.Context, project string, versions []ReencryptedVersion, proofs KeyProofs) (updated, remaining int, resp *http.Response, err error) {
-	if s.client.organization == "" {
-		return 0, 0, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
+	ctx context.Context, project string, versions []ReencryptedVersion, proofs KeyProofs,
+) (updated, remaining int, resp *http.Response, err error) {
+	if orgErr := s.client.requireOrganization(); orgErr != nil {
+		return 0, 0, nil, orgErr
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
 	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history", s.client.organization, project)
@@ -299,7 +311,7 @@ func Encrypt(plaintext string, key []byte) (string, error) {
 	// Combine nonce + ciphertext for storage
 	// Format: base64(nonce + ciphertext + tag)
 	// Note: GCM's Seal already appends the tag to ciphertext
-	combined := append(nonce, ciphertext...)
+	combined := append(nonce, ciphertext...) //nolint:gocritic // nonce is make([]byte, 12): cap==len, append always copies
 
 	return base64.StdEncoding.EncodeToString(combined), nil
 }
@@ -332,7 +344,7 @@ func EncryptWithStrictKey(plaintext string, key []byte) (string, error) {
 	}
 
 	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), nil)
-	combined := append(nonce, ciphertext...)
+	combined := append(nonce, ciphertext...) //nolint:gocritic // nonce is make([]byte, 12): cap==len, append always copies
 
 	return base64.StdEncoding.EncodeToString(combined), nil
 }

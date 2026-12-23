@@ -69,7 +69,7 @@ func (c *Client) doWithRetry(ctx context.Context, req *http.Request) (*http.Resp
 
 // shouldRetry determines if request should be retried
 func shouldRetry(req *http.Request, resp *http.Response, err error, config RetryConfig) bool {
-	// Don't retry if context is cancelled
+	// Don't retry if context is canceled
 	if req.Context().Err() != nil {
 		return false
 	}
@@ -122,8 +122,8 @@ func calculateWaitTime(attempt int, resp *http.Response, config RetryConfig) tim
 	waitTime := config.MinWaitTime * time.Duration(math.Pow(2, float64(attempt)))
 
 	// Add jitter (up to 25% of wait time)
-	jitter := time.Duration(rand.Int63n(int64(waitTime / 4)))
-	waitTime = waitTime + jitter
+	jitter := time.Duration(rand.Int63n(int64(waitTime / 4))) // #nosec G404 -- backoff jitter, not security-sensitive
+	waitTime += jitter
 
 	// Cap at max wait time
 	if waitTime > config.MaxWaitTime {

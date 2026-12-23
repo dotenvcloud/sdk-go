@@ -13,11 +13,11 @@ type ProjectsService struct {
 
 // List returns all projects for the organization
 func (s *ProjectsService) List(ctx context.Context, opts *ListOptions) ([]*Project, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 
-	ctx = WithRequestResource(ctx, "project", "")
+	ctx = WithRequestResource(ctx, resourceProject, "")
 	u := fmt.Sprintf("/api/v1/%s/projects", s.client.organization)
 	u = addOptions(u, opts)
 
@@ -32,21 +32,9 @@ func (s *ProjectsService) List(ctx context.Context, opts *ListOptions) ([]*Proje
 		return nil, resp, err
 	}
 
-	projects := make([]*Project, 0)
-	if data, ok := apiResp.Data.([]interface{}); ok {
-		for _, item := range data {
-			if projData, ok := item.(map[string]interface{}); ok {
-				proj := &Project{}
-				if attrs, ok := projData["attributes"].(map[string]interface{}); ok {
-					mapToStruct(attrs, proj)
-					// Set ID from data
-					if id, ok := projData["id"].(string); ok {
-						proj.ID = id
-					}
-				}
-				projects = append(projects, proj)
-			}
-		}
+	projects, err := decodeResourceList[Project](apiResp.Data)
+	if err != nil {
+		return nil, resp, err
 	}
 
 	return projects, resp, nil
@@ -54,10 +42,10 @@ func (s *ProjectsService) List(ctx context.Context, opts *ListOptions) ([]*Proje
 
 // Get returns a single project
 func (s *ProjectsService) Get(ctx context.Context, projectSlug string) (*Project, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
-	ctx = WithRequestResource(ctx, "project", projectSlug)
+	ctx = WithRequestResource(ctx, resourceProject, projectSlug)
 	u := fmt.Sprintf("/api/v1/%s/%s", s.client.organization, projectSlug)
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
@@ -72,14 +60,8 @@ func (s *ProjectsService) Get(ctx context.Context, projectSlug string) (*Project
 	}
 
 	project := new(Project)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, project)
-			// Set ID from data
-			if id, ok := data["id"].(string); ok {
-				project.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, project); err != nil {
+		return nil, resp, err
 	}
 
 	return project, resp, nil
@@ -89,14 +71,14 @@ func (s *ProjectsService) Get(ctx context.Context, projectSlug string) (*Project
 // and, for client-managed projects, the key proof established at creation); pass
 // nil to use the server default (server-managed with a server-generated key).
 func (s *ProjectsService) Create(ctx context.Context, project *Project, opts *ProjectCreateOptions) (*Project, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/projects", s.client.organization)
 
 	// Flat body, matching the API's StoreProjectApiRequest.
 	reqData := map[string]interface{}{
-		"name": project.Name,
+		fieldName: project.Name,
 	}
 	if project.Description != "" {
 		reqData["description"] = project.Description
@@ -137,14 +119,8 @@ func (s *ProjectsService) Create(ctx context.Context, project *Project, opts *Pr
 	}
 
 	p := new(Project)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, p)
-			// Set ID from data
-			if id, ok := data["id"].(string); ok {
-				p.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, p); err != nil {
+		return nil, resp, err
 	}
 
 	return p, resp, nil
@@ -152,17 +128,17 @@ func (s *ProjectsService) Create(ctx context.Context, project *Project, opts *Pr
 
 // Update updates an existing project
 func (s *ProjectsService) Update(ctx context.Context, projectSlug string, project *Project) (*Project, *http.Response, error) {
-	if s.client.organization == "" {
-		return nil, nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
 	}
-	ctx = WithRequestResource(ctx, "project", projectSlug)
+	ctx = WithRequestResource(ctx, resourceProject, projectSlug)
 	u := fmt.Sprintf("/api/v1/%s/%s", s.client.organization, projectSlug)
 
 	// Flat body, matching the API's UpdateProjectApiRequest. Only populated
 	// fields are sent so partial (PATCH) updates work.
 	reqData := map[string]interface{}{}
 	if project.Name != "" {
-		reqData["name"] = project.Name
+		reqData[fieldName] = project.Name
 	}
 	if project.Description != "" {
 		reqData["description"] = project.Description
@@ -183,14 +159,8 @@ func (s *ProjectsService) Update(ctx context.Context, projectSlug string, projec
 	}
 
 	p := new(Project)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, p)
-			// Set ID from data
-			if id, ok := data["id"].(string); ok {
-				p.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, p); err != nil {
+		return nil, resp, err
 	}
 
 	return p, resp, nil
@@ -198,10 +168,10 @@ func (s *ProjectsService) Update(ctx context.Context, projectSlug string, projec
 
 // Delete deletes a project
 func (s *ProjectsService) Delete(ctx context.Context, projectSlug string) (*http.Response, error) {
-	if s.client.organization == "" {
-		return nil, &ErrValidation{Errors: map[string]string{"organization": "organization context is required"}}
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, err
 	}
-	ctx = WithRequestResource(ctx, "project", projectSlug)
+	ctx = WithRequestResource(ctx, resourceProject, projectSlug)
 	u := fmt.Sprintf("/api/v1/%s/%s", s.client.organization, projectSlug)
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)

@@ -6,6 +6,8 @@ import (
 	"net/http"
 )
 
+const organizationsPath = "/api/v1/organizations"
+
 // OrganizationsService handles organization operations
 type OrganizationsService struct {
 	client *Client
@@ -13,8 +15,8 @@ type OrganizationsService struct {
 
 // List returns all organizations for the authenticated user
 func (s *OrganizationsService) List(ctx context.Context, opts *ListOptions) ([]*Organization, *http.Response, error) {
-	ctx = WithRequestResource(ctx, "organization", "")
-	u := "/api/v1/organizations"
+	ctx = WithRequestResource(ctx, resourceOrganization, "")
+	u := organizationsPath
 	u = addOptions(u, opts)
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
@@ -29,21 +31,9 @@ func (s *OrganizationsService) List(ctx context.Context, opts *ListOptions) ([]*
 	}
 
 	// Parse JSON:API response
-	orgs := make([]*Organization, 0)
-	if data, ok := apiResp.Data.([]interface{}); ok {
-		for _, item := range data {
-			if orgData, ok := item.(map[string]interface{}); ok {
-				org := &Organization{}
-				if attrs, ok := orgData["attributes"].(map[string]interface{}); ok {
-					mapToStruct(attrs, org)
-					// Set ID from data
-					if id, ok := orgData["id"].(string); ok {
-						org.ID = id
-					}
-				}
-				orgs = append(orgs, org)
-			}
-		}
+	orgs, err := decodeResourceList[Organization](apiResp.Data)
+	if err != nil {
+		return nil, resp, err
 	}
 
 	return orgs, resp, nil
@@ -51,7 +41,7 @@ func (s *OrganizationsService) List(ctx context.Context, opts *ListOptions) ([]*
 
 // Get returns a single organization
 func (s *OrganizationsService) Get(ctx context.Context, slug string) (*Organization, *http.Response, error) {
-	ctx = WithRequestResource(ctx, "organization", slug)
+	ctx = WithRequestResource(ctx, resourceOrganization, slug)
 	u := fmt.Sprintf("/api/v1/organizations/%s", slug)
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
@@ -66,14 +56,8 @@ func (s *OrganizationsService) Get(ctx context.Context, slug string) (*Organizat
 	}
 
 	org := new(Organization)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, org)
-			// Set ID from data
-			if id, ok := data["id"].(string); ok {
-				org.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, org); err != nil {
+		return nil, resp, err
 	}
 
 	return org, resp, nil
@@ -81,7 +65,7 @@ func (s *OrganizationsService) Get(ctx context.Context, slug string) (*Organizat
 
 // Create creates a new organization
 func (s *OrganizationsService) Create(ctx context.Context, org *OrganizationCreateRequest) (*Organization, *http.Response, error) {
-	u := "/api/v1/organizations"
+	u := organizationsPath
 
 	req, err := s.client.NewRequest(ctx, "POST", u, org)
 	if err != nil {
@@ -95,21 +79,18 @@ func (s *OrganizationsService) Create(ctx context.Context, org *OrganizationCrea
 	}
 
 	organization := new(Organization)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, organization)
-			if id, ok := data["id"].(string); ok {
-				organization.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, organization); err != nil {
+		return nil, resp, err
 	}
 
 	return organization, resp, nil
 }
 
 // Update updates an organization
-func (s *OrganizationsService) Update(ctx context.Context, id string, org *OrganizationUpdateRequest) (*Organization, *http.Response, error) {
-	ctx = WithRequestResource(ctx, "organization", id)
+func (s *OrganizationsService) Update(
+	ctx context.Context, id string, org *OrganizationUpdateRequest,
+) (*Organization, *http.Response, error) {
+	ctx = WithRequestResource(ctx, resourceOrganization, id)
 	u := fmt.Sprintf("/api/v1/organizations/%s", id)
 
 	req, err := s.client.NewRequest(ctx, "PATCH", u, org)
@@ -124,13 +105,8 @@ func (s *OrganizationsService) Update(ctx context.Context, id string, org *Organ
 	}
 
 	organization := new(Organization)
-	if data, ok := apiResp.Data.(map[string]interface{}); ok {
-		if attrs, ok := data["attributes"].(map[string]interface{}); ok {
-			mapToStruct(attrs, organization)
-			if id, ok := data["id"].(string); ok {
-				organization.ID = id
-			}
-		}
+	if err := decodeResource(apiResp.Data, organization); err != nil {
+		return nil, resp, err
 	}
 
 	return organization, resp, nil
@@ -138,7 +114,7 @@ func (s *OrganizationsService) Update(ctx context.Context, id string, org *Organ
 
 // Delete deletes an organization
 func (s *OrganizationsService) Delete(ctx context.Context, id string) (*http.Response, error) {
-	ctx = WithRequestResource(ctx, "organization", id)
+	ctx = WithRequestResource(ctx, resourceOrganization, id)
 	u := fmt.Sprintf("/api/v1/organizations/%s", id)
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)

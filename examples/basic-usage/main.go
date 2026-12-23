@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -10,6 +11,21 @@ import (
 )
 
 func main() {
+	client := newClient()
+	ctx := context.Background()
+
+	if orgs := listOrganizations(ctx, client); len(orgs) > 0 {
+		if projects := listProjects(ctx, client); len(projects) > 0 {
+			showSecrets(ctx, client, projects[0].Slug)
+			showEncryptionKey(ctx, client, projects[0].Slug)
+		}
+	}
+
+	showErrorHandling(ctx, client)
+	showEncryption()
+}
+
+func newClient() *dotenv.Client {
 	// Get API key from environment
 	apiKey := os.Getenv("DOTENV_API_KEY")
 	if apiKey == "" {
@@ -33,79 +49,89 @@ func main() {
 		opts = append(opts, dotenv.WithBaseURL(os.Getenv("DOTENV_BASE_URL")))
 	}
 
-	client := dotenv.NewClient(opts...)
+	return dotenv.NewClient(opts...)
+}
 
-	ctx := context.Background()
-
-	// Example 1: List organizations
+// Example 1: List organizations
+func listOrganizations(ctx context.Context, client *dotenv.Client) []*dotenv.Organization {
 	fmt.Println("=== Organizations ===")
 	orgs, _, err := client.Organizations.List(ctx, nil)
 	if err != nil {
 		log.Printf("Error listing organizations: %v", err)
-	} else {
-		for _, org := range orgs {
-			fmt.Printf("Organization: %s (%s) - Status: %s\n", org.Name, org.Slug, org.Status)
-		}
+		return nil
 	}
-
-	// Example 2: List projects
-	if len(orgs) > 0 {
-		fmt.Println("\n=== Projects ===")
-		// Projects are listed for the organization set in the client
-		projects, _, err := client.Projects.List(ctx, nil)
-		if err != nil {
-			log.Printf("Error listing projects: %v", err)
-		} else {
-			for _, project := range projects {
-				fmt.Printf("Project: %s (%s) - Secrets: %d\n",
-					project.Name, project.Slug, project.SecretCount)
-			}
-		}
-
-		// Example 3: Get secrets for a project
-		if len(projects) > 0 {
-			fmt.Println("\n=== Secrets ===")
-			secretsResp, _, err := client.Secrets.GetProjectSecrets(ctx, projects[0].Slug, "", "")
-			if err != nil {
-				log.Printf("Error getting secrets: %v", err)
-			} else {
-				fmt.Printf("Found %d levels of secrets\n", len(secretsResp.Data.Attributes.Levels))
-				for level, data := range secretsResp.Data.Attributes.Levels {
-					fmt.Printf("  - Level: %s (encrypted: %v, source: %s)\n",
-						level, data.Encrypted, data.Source)
-				}
-			}
-
-			// Example 4: Get encryption key
-			fmt.Println("\n=== Encryption Key ===")
-			encKey, _, err := client.Encryption.GetEncryptionKey(ctx, projects[0].Slug)
-			if err != nil {
-				log.Printf("Error getting encryption key: %v", err)
-			} else {
-				fmt.Printf("Encryption key active: %v\n", encKey.IsActive)
-				fmt.Printf("Client managed: %v\n", encKey.IsClientManaged)
-			}
-		}
+	for _, org := range orgs {
+		fmt.Printf("Organization: %s (%s) - Status: %s\n", org.Name, org.Slug, org.Status)
 	}
+	return orgs
+}
 
-	// Example 5: Error handling
-	fmt.Println("\n=== Error Handling ===")
-	_, _, err = client.Projects.Get(ctx, "non-existent-project")
+// Example 2: List projects for the organization set in the client
+func listProjects(ctx context.Context, client *dotenv.Client) []*dotenv.Project {
+	fmt.Println("\n=== Projects ===")
+	projects, _, err := client.Projects.List(ctx, nil)
 	if err != nil {
-		if dotenv.IsNotFound(err) {
-			fmt.Println("Project not found (expected)")
-		} else if dotenv.IsUnauthorized(err) {
-			fmt.Println("Unauthorized - check your API key")
-		} else if dotenv.IsRateLimited(err) {
-			if rateLimitErr, ok := err.(*dotenv.ErrRateLimited); ok {
-				fmt.Printf("Rate limited - retry after %d seconds\n", rateLimitErr.RetryAfter)
-			}
-		} else {
-			fmt.Printf("Other error: %v\n", err)
-		}
+		log.Printf("Error listing projects: %v", err)
+		return nil
 	}
+	for _, project := range projects {
+		fmt.Printf("Project: %s (%s) - Secrets: %d\n",
+			project.Name, project.Slug, project.SecretCount)
+	}
+	return projects
+}
 
-	// Example 6: Encryption/Decryption
+// Example 3: Get secrets for a project
+func showSecrets(ctx context.Context, client *dotenv.Client, project string) {
+	fmt.Println("\n=== Secrets ===")
+	secretsResp, _, err := client.Secrets.GetProjectSecrets(ctx, project, "", "")
+	if err != nil {
+		log.Printf("Error getting secrets: %v", err)
+		return
+	}
+	fmt.Printf("Found %d levels of secrets\n", len(secretsResp.Data.Attributes.Levels))
+	for level, data := range secretsResp.Data.Attributes.Levels {
+		fmt.Printf("  - Level: %s (encrypted: %v, source: %s)\n",
+			level, data.Encrypted, data.Source)
+	}
+}
+
+// Example 4: Get encryption key
+func showEncryptionKey(ctx context.Context, client *dotenv.Client, project string) {
+	fmt.Println("\n=== Encryption Key ===")
+	encKey, _, err := client.Encryption.GetEncryptionKey(ctx, project)
+	if err != nil {
+		log.Printf("Error getting encryption key: %v", err)
+		return
+	}
+	fmt.Printf("Encryption key active: %v\n", encKey.IsActive)
+	fmt.Printf("Client managed: %v\n", encKey.IsClientManaged)
+}
+
+// Example 5: Error handling
+func showErrorHandling(ctx context.Context, client *dotenv.Client) {
+	fmt.Println("\n=== Error Handling ===")
+	_, _, err := client.Projects.Get(ctx, "non-existent-project")
+	if err == nil {
+		return
+	}
+	switch {
+	case dotenv.IsNotFound(err):
+		fmt.Println("Project not found (expected)")
+	case dotenv.IsUnauthorized(err):
+		fmt.Println("Unauthorized - check your API key")
+	case dotenv.IsRateLimited(err):
+		var rateLimitErr *dotenv.ErrRateLimited
+		if errors.As(err, &rateLimitErr) {
+			fmt.Printf("Rate limited - retry after %d seconds\n", rateLimitErr.RetryAfter)
+		}
+	default:
+		fmt.Printf("Other error: %v\n", err)
+	}
+}
+
+// Example 6: Encryption/Decryption
+func showEncryption() {
 	fmt.Println("\n=== Encryption Example ===")
 
 	// Generate a key

@@ -90,6 +90,40 @@ func mapToStruct(m map[string]interface{}, v interface{}) error {
 	return json.Unmarshal(data, v)
 }
 
+// decodeResource fills v from a JSON:API resource object, taking the ID from
+// the object and the remaining fields from its attributes.
+func decodeResource(data, v interface{}) error {
+	obj, ok := data.(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	attrs, ok := obj["attributes"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	if id, ok := obj["id"].(string); ok {
+		attrs["id"] = id
+	}
+	return mapToStruct(attrs, v)
+}
+
+// decodeResourceList decodes every resource object in a JSON:API data array.
+func decodeResourceList[T any](data interface{}) ([]*T, error) {
+	items, _ := data.([]interface{})
+	out := make([]*T, 0, len(items))
+	for _, item := range items {
+		if _, ok := item.(map[string]interface{}); !ok {
+			continue
+		}
+		v := new(T)
+		if err := decodeResource(item, v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // parseJSONResponse parses JSON from an HTTP response
 func parseJSONResponse(resp *http.Response, v interface{}) error {
 	if resp == nil || resp.Body == nil {
