@@ -58,7 +58,7 @@ client := dotenv.NewClient("your-api-key",
 
 ### Development Mode
 
-For local development with self-signed certificates:
+For local development with self-signed certificates. The variable is ignored unless the base URL is `localhost`, a loopback address, or a `.test`, `.local` or `.localhost` host:
 
 ```bash
 export DOTENV_TLS_SKIP_VERIFY=true
