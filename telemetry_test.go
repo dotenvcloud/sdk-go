@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +31,13 @@ func sampleEvent() dotenv.TelemetryRequest {
 }
 
 func TestTelemetryService_Send(t *testing.T) {
+	errorEvent := sampleEvent()
+	errorEvent.OS, errorEvent.Arch, errorEvent.Command = "linux", "amd64", "push"
+	errorEvent.Duration, errorEvent.Success, errorEvent.ErrorType = 0, false, "authentication"
+
+	featuresEvent := sampleEvent()
+	featuresEvent.Features = []string{"resolve", "decrypt"}
+
 	tests := []struct {
 		name           string
 		event          dotenv.TelemetryRequest
@@ -46,34 +52,14 @@ func TestTelemetryService_Send(t *testing.T) {
 			wantErr:        false,
 		},
 		{
-			name: "successful error event",
-			event: dotenv.TelemetryRequest{
-				Version:     "1.2.3",
-				OS:          "linux",
-				Arch:        "amd64",
-				Command:     "push",
-				Duration:    0,
-				Success:     false,
-				ErrorType:   "authentication",
-				AnonymousID: "550e8400-e29b-41d4-a716-446655440000",
-			},
+			name:           "successful error event",
+			event:          errorEvent,
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
-			name: "event carrying a non-empty features list",
-			event: dotenv.TelemetryRequest{
-				Version:     "1.2.3",
-				OS:          "darwin",
-				Arch:        "arm64",
-				Command:     "pull",
-				Duration:    1500,
-				Success:     true,
-				Features:    []string{"resolve", "decrypt"},
-				AnonymousID: "550e8400-e29b-41d4-a716-446655440000",
-			},
+			name:           "event carrying a non-empty features list",
+			event:          featuresEvent,
 			mockStatusCode: http.StatusOK,
-			wantErr:        false,
 		},
 		{
 			name:           "validation rejected",
@@ -85,7 +71,7 @@ func TestTelemetryService_Send(t *testing.T) {
 			},
 		},
 		{
-			name:           "server error",
+			name:           testServerError,
 			event:          sampleEvent(),
 			mockStatusCode: http.StatusInternalServerError,
 			wantErr:        true,
@@ -113,21 +99,14 @@ func TestTelemetryService_Send(t *testing.T) {
 
 				// Body is a single flat TelemetryRequest, not a batch wrapper.
 				var got dotenv.TelemetryRequest
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
 				assert.Equal(t, tt.event, got)
 
 				w.WriteHeader(tt.mockStatusCode)
-				if tt.mockStatusCode >= 400 {
-					errorResp := dotenv.JSONAPIResponse{
-						Errors: []dotenv.JSONAPIError{{
-							Status: fmt.Sprintf("%d", tt.mockStatusCode),
-							Title:  http.StatusText(tt.mockStatusCode),
-							Detail: "Error occurred",
-						}},
-					}
-					_ = json.NewEncoder(w).Encode(errorResp)
+				if tt.mockStatusCode >= http.StatusBadRequest {
+					writeAPIError(t, w, tt.mockStatusCode)
 				} else {
-					_ = json.NewEncoder(w).Encode(dotenv.TelemetryResponse{Success: true})
+					writeJSON(t, w, dotenv.TelemetryResponse{Success: true})
 				}
 			}))
 			defer server.Close()
@@ -135,6 +114,7 @@ func TestTelemetryService_Send(t *testing.T) {
 			client := dotenv.NewClient(dotenv.WithBaseURL(server.URL))
 
 			resp, err := client.Telemetry.Send(context.Background(), tt.event)
+			defer closeBody(resp)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -161,7 +141,8 @@ func TestTelemetryService_Send_Unsigned(t *testing.T) {
 	defer server.Close()
 
 	client := dotenv.NewClient(dotenv.WithBaseURL(server.URL))
-	_, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	resp, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	defer closeBody(resp)
 	require.NoError(t, err)
 
 	assert.Empty(t, ts)
@@ -200,7 +181,8 @@ func TestTelemetryService_Send_Signed(t *testing.T) {
 		dotenv.WithBaseURL(server.URL),
 		dotenv.WithTelemetrySecret(secret),
 	)
-	_, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	resp, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	defer closeBody(resp)
 	require.NoError(t, err)
 
 	assert.True(t, verified, "server-recomputed HMAC should match the sent signature")
@@ -231,14 +213,15 @@ func TestTelemetryService_Send_SignatureMismatchOnWrongSecret(t *testing.T) {
 		dotenv.WithBaseURL(server.URL),
 		dotenv.WithTelemetrySecret("client-side-secret"),
 	)
-	_, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	resp, err := client.Telemetry.Send(context.Background(), sampleEvent())
+	defer closeBody(resp)
 	require.NoError(t, err)
 
 	assert.False(t, matched, "signatures from different secrets must not match")
 }
 
 func TestTelemetryService_Send_ContextCancellation(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
@@ -248,7 +231,8 @@ func TestTelemetryService_Send_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err := client.Telemetry.Send(ctx, sampleEvent())
+	resp, err := client.Telemetry.Send(ctx, sampleEvent())
+	defer closeBody(resp)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "context canceled")
 }

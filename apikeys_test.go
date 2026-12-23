@@ -12,7 +12,10 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-const apiKeysOrg = "01htest0000000000000000000"
+const (
+	apiKeysOrg            = "01htest0000000000000000000"
+	testAbilitySecretRead = "secret:read"
+)
 
 func apiKeysClient(server *httptest.Server) *dotenv.Client {
 	return dotenv.NewClient(dotenv.WithAPIKey("test-key"), dotenv.WithBaseURL(server.URL))
@@ -41,7 +44,7 @@ func TestAPIKeysService_List(t *testing.T) {
 	require.Len(t, keys, 1)
 	assert.Equal(t, "7", keys[0].ID)
 	assert.Equal(t, "CI key", keys[0].Name)
-	assert.Equal(t, []string{"secret:read"}, keys[0].Abilities)
+	assert.Equal(t, []string{testAbilitySecretRead}, keys[0].Abilities)
 }
 
 func TestAPIKeysService_Create(t *testing.T) {
@@ -57,7 +60,7 @@ func TestAPIKeysService_Create(t *testing.T) {
 
 	out, resp, err := apiKeysClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
 		Name:      "CI key",
-		Abilities: []string{"secret:read"},
+		Abilities: []string{testAbilitySecretRead},
 	})
 	require.NoError(t, err)
 	if resp != nil {
@@ -69,7 +72,7 @@ func TestAPIKeysService_Create(t *testing.T) {
 	assert.Equal(t, "dotenv_abc123", out.Token)
 	require.NotNil(t, out.APIKey)
 	assert.Equal(t, "CI key", out.Name)
-	assert.Equal(t, []string{"secret:read"}, out.Abilities)
+	assert.Equal(t, []string{testAbilitySecretRead}, out.Abilities)
 }
 
 func TestAPIKeysService_Update(t *testing.T) {
@@ -117,7 +120,8 @@ func TestAPIKeysService_Rotate(t *testing.T) {
 		gotPath, gotMethod = r.URL.Path, r.Method
 		w.Header().Set("Content-Type", "application/json")
 		// ApiTokenCreationResource shape: {data:{token, api_key:{...}}}.
-		_, _ = w.Write([]byte(`{"data":{"token":"dotenv_new456","api_key":{"id":"7","name":"CI key","abilities":["secret:read"],"created_at":"2024-01-01T00:00:00Z"}}}`))
+		_, _ = w.Write([]byte(`{"data":{"token":"dotenv_new456","api_key":` +
+			`{"id":"7","name":"CI key","abilities":["secret:read"],"created_at":"2024-01-01T00:00:00Z"}}}`))
 	}))
 	defer server.Close()
 
@@ -142,6 +146,7 @@ func TestAPIKeysService_ErrorResponse(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, _, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	_, resp, err := apiKeysClient(server).APIKeys.List(context.Background(), apiKeysOrg)
+	closeBody(resp)
 	assert.Error(t, err)
 }

@@ -10,9 +10,9 @@ import (
 )
 
 func BenchmarkClient_Organizations_List(b *testing.B) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data": [{"type": "organizations", "id": "1", "attributes": {"name": "Test Org", "slug": "test-org"}}]}`))
+		writeBody(b, w, `{"data": [{"type": "organizations", "id": "1", "attributes": {"name": "Test Org", "slug": "test-org"}}]}`)
 	}))
 	defer server.Close()
 
@@ -25,7 +25,8 @@ func BenchmarkClient_Organizations_List(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _, err := client.Organizations.List(ctx, nil)
+		_, resp, err := client.Organizations.List(ctx, nil)
+		closeBody(resp)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -119,9 +120,9 @@ func BenchmarkJSONParsing(b *testing.B) {
 		]
 	}`
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(largeResponse))
+		writeBody(b, w, largeResponse)
 	}))
 	defer server.Close()
 
@@ -134,7 +135,8 @@ func BenchmarkJSONParsing(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, _, err := client.Secrets.GetProjectSecrets(ctx, "test-project", "", "")
+		_, resp, err := client.Secrets.GetProjectSecrets(ctx, "test-project", "", "")
+		closeBody(resp)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -142,9 +144,9 @@ func BenchmarkJSONParsing(b *testing.B) {
 }
 
 func BenchmarkConcurrentRequests(b *testing.B) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data": []}`))
+		writeBody(b, w, `{"data": []}`)
 	}))
 	defer server.Close()
 
@@ -157,7 +159,8 @@ func BenchmarkConcurrentRequests(b *testing.B) {
 
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_, _, err := client.Organizations.List(ctx, nil)
+			_, resp, err := client.Organizations.List(ctx, nil)
+			closeBody(resp)
 			if err != nil {
 				b.Fatal(err)
 			}

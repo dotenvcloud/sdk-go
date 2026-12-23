@@ -12,9 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
-	dotenv "github.com/dotenvcloud/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
 // F-10: every outbound request carries X-API-Version: 1.
@@ -24,7 +25,7 @@ func TestClient_SendsAPIVersionHeader(t *testing.T) {
 		captured = r.Header.Get("X-API-Version")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"data":[]}`))
+		writeBody(t, w, `{"data":[]}`)
 	}))
 	defer server.Close()
 
@@ -34,7 +35,8 @@ func TestClient_SendsAPIVersionHeader(t *testing.T) {
 		dotenv.WithOrganization("org"),
 	)
 
-	_, _, err := client.Organizations.List(context.Background(), nil)
+	_, resp, err := client.Organizations.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, dotenv.APIVersion, captured)
 	assert.Equal(t, "1", dotenv.APIVersion)
@@ -47,7 +49,7 @@ func TestClient_UsesShortRouteFormat(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data":[]}`))
+		writeBody(t, w, `{"data":[]}`)
 	}))
 	defer server.Close()
 
@@ -57,7 +59,8 @@ func TestClient_UsesShortRouteFormat(t *testing.T) {
 		dotenv.WithOrganization("acme"),
 	)
 
-	_, _, err := client.Projects.List(context.Background(), nil)
+	_, resp, err := client.Projects.List(context.Background(), nil)
+	defer closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, "/api/v1/acme/projects", path,
 		"projects list must use short format, not /organizations/acme/projects")
@@ -92,8 +95,8 @@ func TestClient_SetTLSSkipVerify_PreservesWrapper(t *testing.T) {
 	assert.Same(t, wrapper, hc.Transport, "wrapper transport must not be replaced")
 	assert.True(t, inner.TLSClientConfig.InsecureSkipVerify, "InsecureSkipVerify should be toggled on the leaf transport")
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":[]}`))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeBody(t, w, `{"data":[]}`)
 	}))
 	defer server.Close()
 
@@ -103,17 +106,18 @@ func TestClient_SetTLSSkipVerify_PreservesWrapper(t *testing.T) {
 		dotenv.WithBaseURL(server.URL),
 		dotenv.WithOrganization("o"),
 	)
-	_, _, _ = client.Organizations.List(context.Background(), nil)
+	_, resp, _ := client.Organizations.List(context.Background(), nil)
+	defer closeBody(resp)
 	assert.Greater(t, atomic.LoadInt32(&wrapper.calls), int32(0), "wrapper must still see the request")
 }
 
 // F-18: services pass an explicit resource type so 404 errors carry the
 // correct resource rather than relying on URL parsing.
 func TestClient_NotFound_CarriesResourceFromContext(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"message":"not found"}`))
+		writeBody(t, w, `{"message":"not found"}`)
 	}))
 	defer server.Close()
 
@@ -123,7 +127,8 @@ func TestClient_NotFound_CarriesResourceFromContext(t *testing.T) {
 		dotenv.WithOrganization("o"),
 	)
 
-	_, _, err := client.Projects.Get(context.Background(), "missing")
+	_, resp, err := client.Projects.Get(context.Background(), "missing")
+	defer closeBody(resp)
 	require.Error(t, err)
 
 	var nf *dotenv.ErrNotFound
@@ -132,13 +137,13 @@ func TestClient_NotFound_CarriesResourceFromContext(t *testing.T) {
 	assert.Equal(t, "missing", nf.ID)
 }
 
-// F-19: server returns the standardised envelope with a machine code, SDK
+// F-19: server returns the standardized envelope with a machine code, SDK
 // wraps the typed sentinel so errors.Is works.
 func TestClient_ClientManagedEncryption_TypedError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error":"client_managed_encryption","message":"client encrypts"}`))
+		writeBody(t, w, `{"error":"client_managed_encryption","message":"client encrypts"}`)
 	}))
 	defer server.Close()
 
@@ -148,17 +153,18 @@ func TestClient_ClientManagedEncryption_TypedError(t *testing.T) {
 		dotenv.WithOrganization("o"),
 	)
 
-	_, _, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	_, resp, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	defer closeBody(resp)
 	require.Error(t, err)
 	assert.True(t, dotenv.IsClientManagedEncryption(err), "errors.Is should match the sentinel; got %v", err)
 	assert.True(t, errors.Is(err, dotenv.ErrClientManagedEncryption))
 }
 
 func TestClient_InvalidParameterCombination_TypedError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error":"invalid_parameter_combination","message":"merge requires decrypt"}`))
+		writeBody(t, w, `{"error":"invalid_parameter_combination","message":"merge requires decrypt"}`)
 	}))
 	defer server.Close()
 
@@ -169,7 +175,8 @@ func TestClient_InvalidParameterCombination_TypedError(t *testing.T) {
 	)
 
 	// Pull through any service that triggers checkResponse on a 400.
-	_, _, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	_, resp, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	defer closeBody(resp)
 	require.Error(t, err)
 	assert.True(t, dotenv.IsInvalidParameterCombination(err))
 }
@@ -178,10 +185,10 @@ func TestClient_InvalidParameterCombination_TypedError(t *testing.T) {
 // sentinel, NOT be shadowed by the generic 403→ErrForbidden status mapping —
 // checkResponse matches the envelope code before the status switch.
 func TestClient_VersionLocked_TypedError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		w.Write([]byte(`{"error":"version_locked","message":"outside your plan window","details":{"retention_days":30}}`))
+		writeBody(t, w, `{"error":"version_locked","message":"outside your plan window","details":{"retention_days":30}}`)
 	}))
 	defer server.Close()
 
@@ -191,7 +198,8 @@ func TestClient_VersionLocked_TypedError(t *testing.T) {
 		dotenv.WithOrganization("o"),
 	)
 
-	_, _, err := client.SecretVersions.Get(context.Background(), "1")
+	_, resp, err := client.SecretVersions.Get(context.Background(), "1")
+	defer closeBody(resp)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, dotenv.ErrVersionLocked), "errors.Is should match ErrVersionLocked on a 403 version_locked; got %v", err)
 	assert.False(t, dotenv.IsForbidden(err), "must not be shadowed by the generic 403 ErrForbidden mapping")
@@ -199,10 +207,10 @@ func TestClient_VersionLocked_TypedError(t *testing.T) {
 
 // F-19: unknown machine codes fall through to ErrorResponse / status mapping.
 func TestClient_UnknownErrorCode_FallsThrough(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte(`{"error":"some_brand_new_code","message":"oops","errors":{"field":"msg"}}`))
+		writeBody(t, w, `{"error":"some_brand_new_code","message":"oops","errors":{"field":"msg"}}`)
 	}))
 	defer server.Close()
 
@@ -212,7 +220,8 @@ func TestClient_UnknownErrorCode_FallsThrough(t *testing.T) {
 		dotenv.WithOrganization("o"),
 	)
 
-	_, _, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	_, resp, err := client.Encryption.GetEncryptionKey(context.Background(), "p")
+	defer closeBody(resp)
 	require.Error(t, err)
 	var v *dotenv.ErrValidation
 	require.True(t, errors.As(err, &v), "expected ErrValidation fallback, got %T: %v", err, err)
