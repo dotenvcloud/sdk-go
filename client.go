@@ -168,13 +168,6 @@ func NewClient(opts ...ClientOption) *Client {
 		Timeout: defaultTimeout,
 	}
 
-	// For development, allow insecure TLS if env var is set
-	if os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true" {
-		httpClient.Transport = &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-		}
-	}
-
 	c := &Client{
 		baseURL:    baseURL,
 		httpClient: httpClient,
@@ -185,6 +178,10 @@ func NewClient(opts ...ClientOption) *Client {
 	// Apply options
 	for _, opt := range opts {
 		opt(c)
+	}
+
+	if os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true" && isLocalHost(c.baseURL) {
+		applyTLSSkipVerify(c.httpClient, true)
 	}
 
 	// Initialize services
@@ -510,4 +507,17 @@ func extractResourceFromURL(u *url.URL) (resource string, id string) {
 	}
 
 	return "resource", ""
+}
+
+func isLocalHost(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	host := u.Hostname()
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+
+	return strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".localhost")
 }
