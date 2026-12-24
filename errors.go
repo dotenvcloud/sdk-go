@@ -137,9 +137,10 @@ type (
 
 	// ErrForbidden indicates access is denied to a resource
 	ErrForbidden struct {
-		Resource string
-		ID       string
-		Action   string // e.g., "access", "modify", "delete"
+		Resource           string
+		ID                 string
+		Action             string // e.g., "access", "modify", "delete"
+		RequiredPermission string
 	}
 
 	// ErrRateLimited indicates rate limit exceeded
@@ -157,6 +158,20 @@ type (
 		Resource string
 		Field    string
 		Value    string
+	}
+
+	// ErrPlanLimitExceeded indicates the organization is over a plan limit or
+	// its metered API allowance. UpgradeURL is empty when the server sends none.
+	ErrPlanLimitExceeded struct {
+		Message    string
+		Resource   string
+		UpgradeURL string
+	}
+
+	// ErrPaymentOverdue indicates the organization is suspended for an overdue invoice.
+	ErrPaymentOverdue struct {
+		Message string
+		PayURL  string
 	}
 )
 
@@ -199,6 +214,20 @@ func (e ErrConflict) Error() string {
 	return fmt.Sprintf("%s already exists", e.Resource)
 }
 
+func (e ErrPlanLimitExceeded) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "plan limit exceeded"
+}
+
+func (e ErrPaymentOverdue) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "payment overdue"
+}
+
 // IsNotFound checks if error is a not found error
 func IsNotFound(err error) bool {
 	_, ok := err.(*ErrNotFound)
@@ -232,5 +261,17 @@ func IsValidation(err error) bool {
 // IsConflict checks if error is conflict error
 func IsConflict(err error) bool {
 	_, ok := err.(*ErrConflict)
+	return ok
+}
+
+// IsPlanLimitExceeded checks if error is a plan limit error
+func IsPlanLimitExceeded(err error) bool {
+	_, ok := err.(*ErrPlanLimitExceeded)
+	return ok
+}
+
+// IsPaymentOverdue checks if error is a payment overdue error
+func IsPaymentOverdue(err error) bool {
+	_, ok := err.(*ErrPaymentOverdue)
 	return ok
 }

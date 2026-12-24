@@ -150,6 +150,15 @@ if err != nil {
     } else if dotenv.IsValidation(err) {
         validationErr := err.(*dotenv.ErrValidation)
         // Handle validation errors
+    } else if dotenv.IsForbidden(err) {
+        forbiddenErr := err.(*dotenv.ErrForbidden)
+        // forbiddenErr.RequiredPermission names the missing permission, when the server sends it
+    } else if dotenv.IsPlanLimitExceeded(err) {
+        limitErr := err.(*dotenv.ErrPlanLimitExceeded)
+        // limitErr.UpgradeURL links to the organization's billing page, when the server sends it
+    } else if dotenv.IsPaymentOverdue(err) {
+        overdueErr := err.(*dotenv.ErrPaymentOverdue)
+        // overdueErr.PayURL links to the overdue invoice
     }
 }
 ```
