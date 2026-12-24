@@ -275,10 +275,6 @@ func (c *Client) signTelemetry(req *http.Request, body []byte) {
 		return
 	}
 
-	// The timestamp is fixed at first signing and reused on any network-error
-	// retry (Do clones the request with these headers intact), so the signature
-	// stays valid across attempts. A retry that outlives the server's skew
-	// window would be rejected as stale — acceptable for best-effort telemetry.
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(c.telemetrySecret))
 	mac.Write([]byte(ts + "." + string(body)))

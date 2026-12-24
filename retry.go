@@ -28,66 +28,71 @@ var DefaultRetryConfig = RetryConfig{
 	RetryableStatusCodes: []int{429, 500, 502, 503, 504},
 }
 
-// doWithRetry performs request with retry logic
+// doWithRetry performs request with retry logic. Only methods listed in
+// RetryableHTTPMethods are retried; each retry resends the body from GetBody.
 func (c *Client) doWithRetry(ctx context.Context, req *http.Request) (*http.Response, error) {
-	var resp *http.Response
-	var err error
-
 	retryConfig := DefaultRetryConfig
+	original := req
 
-	for attempt := 0; attempt <= retryConfig.MaxRetries; attempt++ {
-		// Clone request for each attempt
+	for attempt := 0; ; attempt++ {
 		if attempt > 0 {
-			req = req.Clone(ctx)
+			var err error
+			if req, err = cloneForRetry(ctx, original); err != nil {
+				return nil, err
+			}
 		}
 
-		resp, err = c.httpClient.Do(req)
+		resp, err := c.httpClient.Do(req)
 
-		// Check if we should retry
-		if !shouldRetry(req, resp, err, retryConfig) {
+		if attempt >= retryConfig.MaxRetries || !shouldRetry(req, resp, err, retryConfig) {
 			return resp, err
 		}
 
-		// Close the response body if we're going to retry
-		if resp != nil {
-			resp.Body.Close()
-		}
-
-		// Calculate wait time
 		waitTime := calculateWaitTime(attempt, resp, retryConfig)
 
-		// Wait before retry
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+
 		select {
 		case <-time.After(waitTime):
-			// Continue to next attempt
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
+}
 
-	return resp, err
+// cloneForRetry copies req with a fresh body from GetBody.
+func cloneForRetry(ctx context.Context, req *http.Request) (*http.Request, error) {
+	clone := req.Clone(ctx)
+	if req.GetBody != nil {
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		clone.Body = body
+	}
+	return clone, nil
 }
 
 // shouldRetry determines if request should be retried
 func shouldRetry(req *http.Request, resp *http.Response, err error, config RetryConfig) bool {
-	// Don't retry if context is canceled
 	if req.Context().Err() != nil {
 		return false
 	}
 
-	// Retry on network errors
+	if !slices.Contains(config.RetryableHTTPMethods, req.Method) {
+		return false
+	}
+
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return false
+	}
+
 	if err != nil {
 		return true
 	}
 
-	// Check if method is retryable
-	methodRetryable := slices.Contains(config.RetryableHTTPMethods, req.Method)
-
-	if !methodRetryable {
-		return false
-	}
-
-	// Check if status code is retryable
 	return slices.Contains(config.RetryableStatusCodes, resp.StatusCode)
 }
 
