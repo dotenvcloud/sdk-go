@@ -39,10 +39,11 @@ func (s *OrganizationsService) List(ctx context.Context, opts *ListOptions) ([]*
 	return orgs, resp, nil
 }
 
-// Get returns a single organization
-func (s *OrganizationsService) Get(ctx context.Context, slug string) (*Organization, *http.Response, error) {
-	ctx = WithRequestResource(ctx, resourceOrganization, slug)
-	u := fmt.Sprintf("/api/v1/organizations/%s", slug)
+// Get returns a single organization by its ULID; the API does not look
+// organizations up by slug.
+func (s *OrganizationsService) Get(ctx context.Context, ulid string) (*Organization, *http.Response, error) {
+	ctx = WithRequestResource(ctx, resourceOrganization, ulid)
+	u := fmt.Sprintf("/api/v1/organizations/%s", ulid)
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
