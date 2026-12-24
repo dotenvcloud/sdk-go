@@ -9,7 +9,7 @@ import (
 func rateLimited(retryAfter string) *http.Response {
 	header := http.Header{}
 	header.Set("Retry-After", retryAfter)
-	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header}
+	return &http.Response{StatusCode: http.StatusTooManyRequests, Header: header, Body: http.NoBody}
 }
 
 func TestRetryAfterIsClampedToTheMaximumWait(t *testing.T) {
@@ -21,7 +21,10 @@ func TestRetryAfterIsClampedToTheMaximumWait(t *testing.T) {
 	}
 	for name, header := range cases {
 		t.Run(name, func(t *testing.T) {
-			wait := calculateWaitTime(0, rateLimited(header), config)
+			resp := rateLimited(header)
+			defer resp.Body.Close()
+
+			wait := calculateWaitTime(0, resp, config)
 
 			if wait < 0 || wait > config.MaxWaitTime {
 				t.Fatalf("wait %v outside [0, %v]", wait, config.MaxWaitTime)
@@ -33,7 +36,10 @@ func TestRetryAfterIsClampedToTheMaximumWait(t *testing.T) {
 func TestRetryAfterInThePastWaitsNothing(t *testing.T) {
 	config := RetryConfig{MinWaitTime: time.Second, MaxWaitTime: 30 * time.Second}
 	for _, header := range []string{"-5", time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat)} {
-		if wait := calculateWaitTime(0, rateLimited(header), config); wait != 0 {
+		resp := rateLimited(header)
+		_ = resp.Body.Close()
+
+		if wait := calculateWaitTime(0, resp, config); wait != 0 {
 			t.Fatalf("Retry-After %q: wait %v, want 0", header, wait)
 		}
 	}
