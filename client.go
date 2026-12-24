@@ -323,6 +323,31 @@ func (c *Client) Do(ctx context.Context, req *http.Request, v any) (*http.Respon
 	return resp, err
 }
 
+// decodeFieldErrors reads the "errors" object of an error body, where each
+// field maps to one message or, as Laravel sends them, a list of messages.
+func decodeFieldErrors(data []byte) map[string]string {
+	var body struct {
+		Errors map[string]json.RawMessage `json:"errors"`
+	}
+	if json.Unmarshal(data, &body) != nil || len(body.Errors) == 0 {
+		return nil
+	}
+
+	fields := make(map[string]string, len(body.Errors))
+	for field, raw := range body.Errors {
+		var message string
+		if json.Unmarshal(raw, &message) == nil {
+			fields[field] = message
+			continue
+		}
+		var messages []string
+		if json.Unmarshal(raw, &messages) == nil {
+			fields[field] = strings.Join(messages, "; ")
+		}
+	}
+	return fields
+}
+
 // checkResponse checks for API errors
 func checkResponse(r *http.Response) error {
 	if c := r.StatusCode; 200 <= c && c <= 299 {
@@ -333,6 +358,7 @@ func checkResponse(r *http.Response) error {
 	data, err := io.ReadAll(r.Body)
 	if err == nil && len(data) > 0 {
 		_ = json.Unmarshal(data, errorResponse) // a non-JSON body still yields a status-based error
+		errorResponse.Errors = decodeFieldErrors(data)
 	}
 
 	// F-19: if server returned a machine code in the envelope and we know it,
@@ -363,7 +389,7 @@ func checkResponse(r *http.Response) error {
 			retryAfter = ra
 		}
 		return &ErrRateLimited{RetryAfter: retryAfter}
-	case http.StatusBadRequest:
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		if errorResponse.Errors != nil {
 			return &ErrValidation{Errors: errorResponse.Errors}
 		}
