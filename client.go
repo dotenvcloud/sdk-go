@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -22,13 +23,40 @@ import (
 const (
 	defaultBaseURL = "https://api.dotenv.cloud"
 	defaultTimeout = 30 * time.Second
-	userAgent      = "dotenv-go-sdk/1.0.0"
 	maxRedirects   = 10
 
 	// APIVersion is the contract version the SDK speaks. Sent on every
 	// outbound request as `X-API-Version` and echoed back by the server.
 	APIVersion = "1"
+
+	modulePath = "github.com/dotenvcloud/sdk-go"
 )
+
+var defaultUserAgent = userAgentFor(readBuildInfo())
+
+func readBuildInfo() *debug.BuildInfo {
+	info, _ := debug.ReadBuildInfo()
+	return info
+}
+
+// userAgentFor names the SDK and the version of this module in the build.
+func userAgentFor(info *debug.BuildInfo) string {
+	version := ""
+	if info != nil {
+		if info.Main.Path == modulePath {
+			version = info.Main.Version
+		}
+		for _, dep := range info.Deps {
+			if dep.Path == modulePath {
+				version = dep.Version
+			}
+		}
+	}
+	if version == "" || version == "(devel)" {
+		return "dotenv-go-sdk/dev"
+	}
+	return "dotenv-go-sdk/" + strings.TrimPrefix(version, "v")
+}
 
 const (
 	resourceOrganization = "organization"
@@ -199,7 +227,7 @@ func NewClient(opts ...ClientOption) *Client {
 	c := &Client{
 		baseURL:    baseURL,
 		httpClient: httpClient,
-		userAgent:  userAgent,
+		userAgent:  defaultUserAgent,
 		authType:   AuthTypeAPIKey, // Default to API key auth
 	}
 
