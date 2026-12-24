@@ -22,6 +22,7 @@ const (
 	defaultBaseURL = "https://api.dotenv.cloud"
 	defaultTimeout = 30 * time.Second
 	userAgent      = "dotenv-go-sdk/1.0.0"
+	maxRedirects   = 10
 
 	// APIVersion is the contract version the SDK speaks. Sent on every
 	// outbound request as `X-API-Version` and echoed back by the server.
@@ -86,6 +87,8 @@ type Client struct {
 	userAgent    string
 
 	insecureSkipVerify bool
+	tlsSkipActive      bool
+	redirectGuarded    bool
 
 	// telemetrySecret HMAC-signs CLI telemetry requests (X-Telemetry-Signature).
 	// Embedded in the CLI at build time; empty in normal SDK use, in which case
@@ -132,8 +135,8 @@ func WithUserAgent(userAgent string) ClientOption {
 }
 
 // WithInsecureSkipVerify disables TLS certificate verification when the base
-// URL is a local host (localhost, loopback, .test, .local, .localhost); it is
-// ignored for any other host. Mutates the existing httpClient.Transport so
+// URL is a local host (localhost, loopback, .test, .localhost); it is ignored
+// for any other host. While skipping, redirects to other hosts are refused. Mutates the existing httpClient.Transport so
 // user-set timeouts and wrapping round-trippers are preserved.
 func WithInsecureSkipVerify() ClientOption {
 	return func(c *Client) {
@@ -197,7 +200,7 @@ func NewClient(opts ...ClientOption) *Client {
 	}
 
 	if (c.insecureSkipVerify || os.Getenv("DOTENV_TLS_SKIP_VERIFY") == "true") && isLocalHost(c.baseURL) {
-		applyTLSSkipVerify(c.httpClient, true)
+		c.setTLSSkip(true)
 	}
 
 	// Initialize services
@@ -412,7 +415,37 @@ func (c *Client) SetTLSSkipVerify(skip bool) {
 	if skip && !isLocalHost(c.baseURL) {
 		return
 	}
+	c.setTLSSkip(skip)
+}
+
+func (c *Client) setTLSSkip(skip bool) {
 	applyTLSSkipVerify(c.httpClient, skip)
+	c.tlsSkipActive = skip
+	if skip {
+		c.guardRedirects()
+	}
+}
+
+// guardRedirects refuses redirects to non-local hosts while TLS verification
+// is skipped, then defers to the client's own redirect policy.
+func (c *Client) guardRedirects() {
+	if c.redirectGuarded || c.httpClient == nil {
+		return
+	}
+	c.redirectGuarded = true
+	next := c.httpClient.CheckRedirect
+	c.httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if c.tlsSkipActive && !isLocalHost(req.URL) {
+			return fmt.Errorf("refusing redirect to %s: TLS verification is skipped", req.URL.Host)
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
 }
 
 // applyTLSSkipVerify drills into hc.Transport, walks any wrapping
@@ -533,5 +566,5 @@ func isLocalHost(u *url.URL) bool {
 		return true
 	}
 
-	return strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".localhost")
+	return strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".localhost")
 }
