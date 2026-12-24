@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -79,6 +80,7 @@ const (
 // Client manages communication with the DotEnv API
 type Client struct {
 	baseURL      *url.URL
+	baseURLErr   error
 	apiKey       string   // Organization API key
 	bearerToken  string   // OAuth2 access token
 	authType     AuthType // Authentication method
@@ -115,7 +117,14 @@ type ClientOption func(*Client)
 // WithBaseURL sets a custom base URL
 func WithBaseURL(baseURL string) ClientOption {
 	return func(c *Client) {
-		u, _ := url.Parse(baseURL)
+		u, err := url.Parse(baseURL)
+		if err == nil && (u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
+			err = errors.New("must be an http or https URL with a host")
+		}
+		if err != nil {
+			c.baseURLErr = fmt.Errorf("invalid base URL %q: %w", baseURL, err)
+			return
+		}
 		c.baseURL = u
 	}
 }
@@ -227,6 +236,9 @@ func NewClientWithAPIKey(apiKey string, opts ...ClientOption) *Client {
 
 // NewRequest creates an API request
 func (c *Client) NewRequest(ctx context.Context, method, urlStr string, body any) (*http.Request, error) {
+	if c.baseURLErr != nil {
+		return nil, c.baseURLErr
+	}
 	u, err := c.baseURL.Parse(urlStr)
 	if err != nil {
 		return nil, err
