@@ -100,15 +100,8 @@ func shouldRetry(req *http.Request, resp *http.Response, err error, config Retry
 func calculateWaitTime(attempt int, resp *http.Response, config RetryConfig) time.Duration {
 	// Check for Retry-After header
 	if resp != nil && resp.StatusCode == 429 {
-		if retryAfter := resp.Header.Get("Retry-After"); retryAfter != "" {
-			// Try to parse as seconds
-			if seconds, err := strconv.Atoi(retryAfter); err == nil {
-				return time.Duration(seconds) * time.Second
-			}
-			// Try to parse as HTTP date
-			if t, err := time.Parse(time.RFC1123, retryAfter); err == nil {
-				return time.Until(t)
-			}
+		if wait, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
+			return min(max(wait, 0), config.MaxWaitTime)
 		}
 	}
 
@@ -125,4 +118,18 @@ func calculateWaitTime(attempt int, resp *http.Response, config RetryConfig) tim
 	}
 
 	return waitTime
+}
+
+// parseRetryAfter reads a Retry-After value given in seconds or as an HTTP date.
+func parseRetryAfter(value string) (time.Duration, bool) {
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if seconds > int64(math.MaxInt64/time.Second) {
+			return math.MaxInt64, true
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	if t, err := http.ParseTime(value); err == nil {
+		return time.Until(t), true
+	}
+	return 0, false
 }
