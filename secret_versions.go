@@ -130,10 +130,26 @@ func (s *SecretVersionsService) Restore(ctx context.Context, versionID string, r
 
 // Delete removes a single version.
 func (s *SecretVersionsService) Delete(ctx context.Context, versionID string) (*http.Response, error) {
+	return s.DeleteWithOptions(ctx, versionID, DeleteVersionOptions{})
+}
+
+// DeleteVersionOptions controls a version delete.
+type DeleteVersionOptions struct {
+	// Force deletes a version the server reports as version_protected.
+	Force bool
+}
+
+// DeleteWithOptions deletes a version, optionally forcing a protected one.
+func (s *SecretVersionsService) DeleteWithOptions(
+	ctx context.Context, versionID string, opts DeleteVersionOptions,
+) (*http.Response, error) {
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, err
 	}
 	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s", s.client.organization, versionID)
+	if opts.Force {
+		u += "?force=1"
+	}
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)
 	if err != nil {
