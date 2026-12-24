@@ -194,10 +194,10 @@ secrets, _, err := client.Secrets.List(ctx, "project-slug", nil)
 ## Retry Logic
 
 The SDK automatically retries failed requests with exponential backoff:
-- Retries on network errors and 5xx status codes
-- Respects `Retry-After` headers
+- 429 responses are retried for every method, after `Retry-After` (capped at 30 seconds)
+- Network errors and 500/502/503/504 are retried for idempotent methods only: GET, HEAD, OPTIONS, PUT, DELETE (never POST or PATCH)
 - Maximum of 3 retry attempts
-- Exponential backoff with jitter
+- Exponential backoff with jitter (1s, 2s, 4s, capped at 30s)
 
 ## Testing
 

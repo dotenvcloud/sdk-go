@@ -10,7 +10,9 @@ import (
 	"time"
 )
 
-// RetryConfig defines retry behavior
+// RetryConfig defines retry behavior. A 429 is retried for any method, after
+// Retry-After (capped at MaxWaitTime); network errors and
+// RetryableStatusCodes are retried only for RetryableHTTPMethods.
 type RetryConfig struct {
 	MaxRetries           int
 	MinWaitTime          time.Duration
@@ -24,12 +26,12 @@ var DefaultRetryConfig = RetryConfig{
 	MaxRetries:           3,
 	MinWaitTime:          1 * time.Second,
 	MaxWaitTime:          30 * time.Second,
-	RetryableHTTPMethods: []string{"GET", "HEAD", "OPTIONS", "DELETE"},
-	RetryableStatusCodes: []int{429, 500, 502, 503, 504},
+	RetryableHTTPMethods: []string{"GET", "HEAD", "OPTIONS", "PUT", "DELETE"},
+	RetryableStatusCodes: []int{500, 502, 503, 504},
 }
 
-// doWithRetry performs request with retry logic. Only methods listed in
-// RetryableHTTPMethods are retried; each retry resends the body from GetBody.
+// doWithRetry performs request with retry logic; each retry resends the body
+// from GetBody.
 func (c *Client) doWithRetry(ctx context.Context, req *http.Request) (*http.Response, error) {
 	retryConfig := DefaultRetryConfig
 	original := req
@@ -81,11 +83,15 @@ func shouldRetry(req *http.Request, resp *http.Response, err error, config Retry
 		return false
 	}
 
-	if !slices.Contains(config.RetryableHTTPMethods, req.Method) {
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
 		return false
 	}
 
-	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+	if err == nil && resp.StatusCode == http.StatusTooManyRequests {
+		return true
+	}
+
+	if !slices.Contains(config.RetryableHTTPMethods, req.Method) {
 		return false
 	}
 
