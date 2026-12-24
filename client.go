@@ -382,12 +382,7 @@ func checkResponse(r *http.Response) error {
 		return nil
 	}
 
-	errorResponse := &ErrorResponse{Response: r}
-	data, err := io.ReadAll(r.Body)
-	if err == nil && len(data) > 0 {
-		_ = json.Unmarshal(data, errorResponse) // a non-JSON body still yields a status-based error
-		errorResponse.Errors = decodeFieldErrors(data)
-	}
+	errorResponse, extra := decodeErrorBody(r)
 
 	// F-19: if server returned a machine code in the envelope and we know it,
 	// wrap with the matching sentinel so callers can use errors.Is.
@@ -404,10 +399,13 @@ func checkResponse(r *http.Response) error {
 	case http.StatusForbidden:
 		resource, id := resolveResource(r)
 		return &ErrForbidden{
-			Resource: resource,
-			ID:       id,
-			Action:   "access",
+			Resource:           resource,
+			ID:                 id,
+			Action:             "access",
+			RequiredPermission: extra.RequiredPermission,
 		}
+	case http.StatusPaymentRequired:
+		return paymentRequiredError(errorResponse, extra)
 	case http.StatusNotFound:
 		resource, id := resolveResource(r)
 		return &ErrNotFound{Resource: resource, ID: id}
@@ -426,6 +424,35 @@ func checkResponse(r *http.Response) error {
 		return &ErrConflict{Resource: resource}
 	}
 
+	return errorResponse
+}
+
+type errorBodyExtras struct {
+	Resource           string `json:"resource"`
+	UpgradeURL         string `json:"upgrade_url"`
+	PayURL             string `json:"pay_url"`
+	RequiredPermission string `json:"required_permission"`
+}
+
+func decodeErrorBody(r *http.Response) (*ErrorResponse, errorBodyExtras) {
+	errorResponse := &ErrorResponse{Response: r}
+	var extra errorBodyExtras
+	data, err := io.ReadAll(r.Body)
+	if err == nil && len(data) > 0 {
+		_ = json.Unmarshal(data, errorResponse) // a non-JSON body still yields a status-based error
+		_ = json.Unmarshal(data, &extra)
+		errorResponse.Errors = decodeFieldErrors(data)
+	}
+	return errorResponse, extra
+}
+
+func paymentRequiredError(errorResponse *ErrorResponse, extra errorBodyExtras) error {
+	switch errorResponse.ErrorCode {
+	case "plan_limit_exceeded":
+		return &ErrPlanLimitExceeded{Message: errorResponse.Message, Resource: extra.Resource, UpgradeURL: extra.UpgradeURL}
+	case "payment_overdue":
+		return &ErrPaymentOverdue{Message: errorResponse.Message, PayURL: extra.PayURL}
+	}
 	return errorResponse
 }
 
