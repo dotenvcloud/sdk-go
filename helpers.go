@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+// apiPath joins segments under /api/v1, escaping each one. A segment that is
+// empty, "." or "..", or that contains / \ ? # or %, could address a different
+// endpoint (the server decodes the path before routing) and is rejected.
+func apiPath(segments ...string) (string, error) {
+	var b strings.Builder
+	b.WriteString("/api/v1")
+	for _, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsAny(segment, `/\?#%`) {
+			return "", &ErrValidation{Errors: map[string]string{"path": fmt.Sprintf("invalid path segment %q", segment)}}
+		}
+		b.WriteString("/")
+		b.WriteString(url.PathEscape(segment))
+	}
+	return b.String(), nil
+}
+
 // addOptions adds query parameters to a URL
 func addOptions(s string, opts *ListOptions) string {
 	if opts == nil {

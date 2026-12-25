@@ -36,7 +36,10 @@ func (s *EncryptionService) GetEncryptionKey(ctx context.Context, project string
 		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "encryption-key")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -111,7 +114,10 @@ func (s *EncryptionService) RotateClientKeys(ctx context.Context, project string
 		return nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/secrets/rotate-client-keys", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "secrets", "rotate-client-keys")
+	if err != nil {
+		return nil, err
+	}
 
 	httpReq, err := s.client.NewRequest(ctx, "POST", u, req)
 	if err != nil {
@@ -130,7 +136,10 @@ func (s *EncryptionService) RotateEncryptionKey(
 		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key/rotate", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "encryption-key", "rotate")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	var body any
 	if opts != nil {
@@ -180,7 +189,10 @@ func (s *EncryptionService) GetKeyHistory(ctx context.Context, project string) (
 		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/encryption-key/history", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "encryption-key", "history")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -207,7 +219,10 @@ func (s *EncryptionService) ListPendingReencrypt(
 		return nil, 0, nil, err
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history/pending", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "secrets", "re-encrypt-history", "pending")
+	if err != nil {
+		return nil, 0, nil, err
+	}
 
 	body := map[string]any{}
 	if limit > 0 {
@@ -251,7 +266,10 @@ func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
 		return 0, 0, nil, orgErr
 	}
 	ctx = WithRequestResource(ctx, "encryption_key", project)
-	u := fmt.Sprintf("/api/v1/%s/%s/secrets/re-encrypt-history", s.client.organization, project)
+	u, err := apiPath(s.client.organization, project, "secrets", "re-encrypt-history")
+	if err != nil {
+		return 0, 0, nil, err
+	}
 
 	body := map[string]any{
 		"versions":  versions,

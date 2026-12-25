@@ -2,7 +2,6 @@ package dotenv
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 )
@@ -48,7 +47,10 @@ type APIKeyCreateResponse struct {
 // List returns all API keys for an organization
 func (s *APIKeysService) List(ctx context.Context, organization string) ([]*APIKey, *http.Response, error) {
 	ctx = WithRequestResource(ctx, "api_key", "")
-	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys", organization)
+	u, err := apiPath("organizations", organization, "api-keys")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -75,7 +77,10 @@ func (s *APIKeysService) List(ctx context.Context, organization string) ([]*APIK
 func (s *APIKeysService) Create(
 	ctx context.Context, organization string, createReq APIKeyCreateRequest,
 ) (*APIKeyCreateResponse, *http.Response, error) {
-	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys", organization)
+	u, err := apiPath("organizations", organization, "api-keys")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	body := struct {
 		APIKeyCreateRequest
@@ -118,7 +123,10 @@ func (s *APIKeysService) Update(
 	ctx context.Context, organization, keyID string, updateReq APIKeyUpdateRequest,
 ) (*APIKey, *http.Response, error) {
 	ctx = WithRequestResource(ctx, "api_key", keyID)
-	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys/%s", organization, keyID)
+	u, err := apiPath("organizations", organization, "api-keys", keyID)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	body := struct {
 		APIKeyUpdateRequest
@@ -153,7 +161,10 @@ func customExpiration(expiresAt *time.Time) string {
 // Delete deletes an API key
 func (s *APIKeysService) Delete(ctx context.Context, organization, keyID string) (*http.Response, error) {
 	ctx = WithRequestResource(ctx, "api_key", keyID)
-	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys/%s", organization, keyID)
+	u, err := apiPath("organizations", organization, "api-keys", keyID)
+	if err != nil {
+		return nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)
 	if err != nil {
@@ -165,7 +176,10 @@ func (s *APIKeysService) Delete(ctx context.Context, organization, keyID string)
 
 // Rotate rotates an API key, generating a new token while keeping its config.
 func (s *APIKeysService) Rotate(ctx context.Context, organization, keyID string) (*APIKeyCreateResponse, *http.Response, error) {
-	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys/%s/rotate", organization, keyID)
+	u, err := apiPath("organizations", organization, "api-keys", keyID, "rotate")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "POST", u, nil)
 	if err != nil {
