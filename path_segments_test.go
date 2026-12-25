@@ -22,11 +22,11 @@ func TestPathSegments_AreEscaped(t *testing.T) {
 	})
 	defer server.Close()
 
-	_, resp, err := client.Secrets.GetProjectSecrets(context.Background(), "my proj", "prod+eu", "web")
+	_, resp, err := client.Secrets.GetProjectSecrets(context.Background(), "my proj", "prod+eu", "grün")
 	require.NoError(t, err)
 	closeBody(resp)
 
-	assert.Equal(t, "/api/v1/test-org/my%20proj/prod+eu/web/secrets", gotRawPath)
+	assert.Equal(t, "/api/v1/test-org/my%20proj/prod+eu/gr%C3%BCn/secrets", gotRawPath)
 }
 
 func newRejectingServer(t *testing.T) (client *dotenv.Client, requests *atomic.Int32) {
@@ -47,7 +47,7 @@ func requireValidationError(t *testing.T, err error) {
 }
 
 func TestPathSegments_RejectUnsafeSegments(t *testing.T) {
-	for _, segment := range []string{"", ".", "..", "a/b", `a\b`, "a%2Fb", "5?force=1", "a#b"} {
+	for _, segment := range []string{"", ".", "..", "app/prod", `a\b`, "app%2Fprod", "5?force=1", "c?d", "e#f"} {
 		t.Run(segment, func(t *testing.T) {
 			client, requests := newRejectingServer(t)
 
