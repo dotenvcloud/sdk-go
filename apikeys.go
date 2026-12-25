@@ -34,7 +34,8 @@ type APIKeyCreateRequest struct {
 
 // APIKeyUpdateRequest represents a request to update an API key
 type APIKeyUpdateRequest struct {
-	Name string `json:"name"`
+	Name      string     `json:"name,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 // APIKeyCreateResponse represents the response when creating or rotating an API key
@@ -76,7 +77,12 @@ func (s *APIKeysService) Create(
 ) (*APIKeyCreateResponse, *http.Response, error) {
 	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys", organization)
 
-	req, err := s.client.NewRequest(ctx, "POST", u, createReq)
+	body := struct {
+		APIKeyCreateRequest
+		Expiration string `json:"expiration,omitempty"`
+	}{createReq, customExpiration(createReq.ExpiresAt)}
+
+	req, err := s.client.NewRequest(ctx, "POST", u, body)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -107,14 +113,19 @@ func (s *APIKeysService) Create(
 	return result, resp, nil
 }
 
-// Update updates an existing API key's name.
+// Update updates an existing API key's name and/or expiry.
 func (s *APIKeysService) Update(
 	ctx context.Context, organization, keyID string, updateReq APIKeyUpdateRequest,
 ) (*APIKey, *http.Response, error) {
 	ctx = WithRequestResource(ctx, "api_key", keyID)
 	u := fmt.Sprintf("/api/v1/organizations/%s/api-keys/%s", organization, keyID)
 
-	req, err := s.client.NewRequest(ctx, "PUT", u, updateReq)
+	body := struct {
+		APIKeyUpdateRequest
+		Expiration string `json:"expiration,omitempty"`
+	}{updateReq, customExpiration(updateReq.ExpiresAt)}
+
+	req, err := s.client.NewRequest(ctx, "PUT", u, body)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -129,6 +140,14 @@ func (s *APIKeysService) Update(
 
 	key := response.Data
 	return &key, resp, nil
+}
+
+// customExpiration is the expiration preset the API requires alongside expires_at.
+func customExpiration(expiresAt *time.Time) string {
+	if expiresAt == nil {
+		return ""
+	}
+	return "custom"
 }
 
 // Delete deletes an API key
