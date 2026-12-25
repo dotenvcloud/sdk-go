@@ -23,7 +23,10 @@ import (
 
 func main() {
     // Initialize client
-    client := dotenv.NewClient("your-api-key")
+    client := dotenv.NewClient(
+        dotenv.WithAPIKey("your-api-key"),
+        dotenv.WithOrganization("your-org"),
+    )
     
     // List organizations
     orgs, _, err := client.Organizations.List(context.Background(), nil)
@@ -42,8 +45,10 @@ func main() {
 ### Custom Base URL
 
 ```go
-client := dotenv.NewClient("your-api-key", 
-    dotenv.WithBaseURL("https://api.custom.dotenv.cloud"))
+client := dotenv.NewClient(
+    dotenv.WithAPIKey("your-api-key"),
+    dotenv.WithBaseURL("https://api.custom.dotenv.cloud"),
+)
 ```
 
 ### Custom HTTP Client
@@ -52,8 +57,10 @@ client := dotenv.NewClient("your-api-key",
 httpClient := &http.Client{
     Timeout: 60 * time.Second,
 }
-client := dotenv.NewClient("your-api-key", 
-    dotenv.WithHTTPClient(httpClient))
+client := dotenv.NewClient(
+    dotenv.WithAPIKey("your-api-key"),
+    dotenv.WithHTTPClient(httpClient),
+)
 ```
 
 ### Development Mode
@@ -72,9 +79,9 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `Get(ctx, slug)` - Get a specific organization
 
 ### Projects
-- `List(ctx, orgSlug, opts)` - List projects in an organization
+- `List(ctx, opts)` - List projects in the client's organization
 - `Get(ctx, projectSlug)` - Get a specific project
-- `Create(ctx, orgSlug, project)` - Create a new project
+- `Create(ctx, project, opts)` - Create a new project
 - `Update(ctx, projectSlug, project)` - Update a project
 - `Delete(ctx, projectSlug)` - Delete a project
 
@@ -82,12 +89,8 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `GetProjectSecrets(ctx, project, target, environment)` - Get each level's encrypted blob; `Levels[name].ID` is the level's secret id, sent as `RotatedSecret.ID` (`strconv.Itoa`) to `RotateClientKeys`
 - `Retrieve(ctx, params)` - Retrieve secrets (`Action` "read" or "decrypt", `Merge` "false", "true" or "both"); returns merged `Content` and/or per-level `Levels` plus `Meta`
 - `RetrieveSecrets(ctx, params)` - Deprecated: use `Retrieve`
-- `PushSecrets(ctx, project, secrets)` - Push multiple secrets
-- `List(ctx, projectSlug, opts)` - List all secrets
-- `Get(ctx, projectSlug, secretKey)` - Get a specific secret
-- `Create(ctx, request)` - Create a new secret
-- `Update(ctx, projectSlug, secretKey, value, isEncrypted)` - Update a secret
-- `Delete(ctx, projectSlug, secretKey)` - Delete a secret
+- `StoreSecretsWithProofs(ctx, project, target, environment, content, proofs, noBackup)` - Store a level's encrypted blob (`StoreSecrets` sends the pre-v2 proof only)
+- `DeleteSecretLevel(ctx, project, target, environment)` / `DeleteSecretLevelWithOptions(..., noBackup)` - Clear a level's blob
 
 ### Targets & Environments
 - `Targets.List(ctx, projectSlug, opts)` - List targets
@@ -175,7 +178,7 @@ opts := &dotenv.ListOptions{
     Sort:    "name",
 }
 
-projects, resp, err := client.Projects.List(ctx, "org-slug", opts)
+projects, resp, err := client.Projects.List(ctx, opts)
 // Check resp for pagination metadata
 ```
 
@@ -216,7 +219,7 @@ All methods support context for cancellation:
 ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 defer cancel()
 
-secrets, _, err := client.Secrets.List(ctx, "project-slug", nil)
+secrets, _, err := client.Secrets.GetProjectSecrets(ctx, "project-slug", "", "")
 ```
 
 ## Retry Logic
