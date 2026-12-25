@@ -25,6 +25,8 @@ const (
 	defaultTimeout = 30 * time.Second
 	maxRedirects   = 10
 
+	maxErrorBodyBytes = 1 << 20
+
 	// APIVersion is the contract version the SDK speaks. Sent on every
 	// outbound request as `X-API-Version` and echoed back by the server.
 	APIVersion = "1"
@@ -437,7 +439,7 @@ type errorBodyExtras struct {
 func decodeErrorBody(r *http.Response) (*ErrorResponse, errorBodyExtras) {
 	errorResponse := &ErrorResponse{Response: r}
 	var extra errorBodyExtras
-	data, err := io.ReadAll(r.Body)
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxErrorBodyBytes))
 	if err == nil && len(data) > 0 {
 		_ = json.Unmarshal(data, errorResponse) // a non-JSON body still yields a status-based error
 		_ = json.Unmarshal(data, &extra)
