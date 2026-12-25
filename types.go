@@ -353,6 +353,7 @@ type SecretsHierarchyResponse struct {
 
 // SecretLevel represents a single level of secrets in the hierarchy
 type SecretLevel struct {
+	ID        int    `json:"id,omitempty"` // secret id, used as RotatedSecret.ID
 	Encrypted bool   `json:"encrypted"`
 	Content   string `json:"content"`
 	Source    string `json:"source"`

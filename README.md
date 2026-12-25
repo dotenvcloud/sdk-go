@@ -79,7 +79,7 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `Delete(ctx, projectSlug)` - Delete a project
 
 ### Secrets
-- `GetProjectSecrets(ctx, project, target, environment)` - Get secrets for a project
+- `GetProjectSecrets(ctx, project, target, environment)` - Get each level's encrypted blob; `Levels[name].ID` is the level's secret id, sent as `RotatedSecret.ID` (`strconv.Itoa`) to `RotateClientKeys`
 - `RetrieveSecrets(ctx, params)` - Retrieve secrets with complex queries
 - `PushSecrets(ctx, project, secrets)` - Push multiple secrets
 - `List(ctx, projectSlug, opts)` - List all secrets
