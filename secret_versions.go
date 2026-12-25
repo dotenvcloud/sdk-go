@@ -2,7 +2,6 @@ package dotenv
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 )
 
@@ -40,7 +39,10 @@ func (s *SecretVersionsService) List(
 		return nil, nil, nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
-	u := fmt.Sprintf("/api/v1/%s/secrets/versions", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "versions")
+	if err != nil {
+		return nil, nil, nil, err
+	}
 
 	body := map[string]any{"project": project}
 	if target != "" {
@@ -84,7 +86,10 @@ func (s *SecretVersionsService) Get(ctx context.Context, versionID string) (*Sec
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s", s.client.organization, versionID)
+	u, err := apiPath(s.client.organization, "secrets", "versions", versionID)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -113,7 +118,10 @@ func (s *SecretVersionsService) Restore(ctx context.Context, versionID string, r
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s/restore", s.client.organization, versionID)
+	u, err := apiPath(s.client.organization, "secrets", "versions", versionID, "restore")
+	if err != nil {
+		return nil, err
+	}
 
 	var body any
 	if req != nil {
@@ -146,7 +154,10 @@ func (s *SecretVersionsService) DeleteWithOptions(
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/secrets/versions/%s", s.client.organization, versionID)
+	u, err := apiPath(s.client.organization, "secrets", "versions", versionID)
+	if err != nil {
+		return nil, err
+	}
 	if opts.Force {
 		u += "?force=1"
 	}
@@ -165,7 +176,10 @@ func (s *SecretVersionsService) PurgeHistory(ctx context.Context, req PurgeHisto
 	if err := s.client.requireOrganization(); err != nil {
 		return 0, nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/secrets/versions/purge", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "versions", "purge")
+	if err != nil {
+		return 0, nil, err
+	}
 
 	httpReq, err := s.client.NewRequest(ctx, "POST", u, req)
 	if err != nil {

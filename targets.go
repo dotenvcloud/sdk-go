@@ -21,7 +21,10 @@ func (s *TargetsService) List(ctx context.Context, projectSlug string, opts *Lis
 	}
 
 	ctx = WithRequestResource(ctx, resourceTarget, "")
-	u := fmt.Sprintf("/api/v1/%s/%s/targets", s.client.organization, projectSlug)
+	u, err := apiPath(s.client.organization, projectSlug, "targets")
+	if err != nil {
+		return nil, nil, err
+	}
 	u = addOptions(u, opts)
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
@@ -49,7 +52,10 @@ func (s *TargetsService) Get(ctx context.Context, projectSlug, targetSlug string
 		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, resourceTarget, targetSlug)
-	u := fmt.Sprintf("/api/v1/%s/%s/%s", s.client.organization, projectSlug, targetSlug)
+	u, err := apiPath(s.client.organization, projectSlug, targetSlug)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -75,7 +81,10 @@ func (s *TargetsService) Create(ctx context.Context, projectSlug string, target 
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/%s/targets", s.client.organization, projectSlug)
+	u, err := apiPath(s.client.organization, projectSlug, "targets")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Flat body, matching the API's StoreTargetApiRequest.
 	reqData := map[string]any{
@@ -110,7 +119,10 @@ func (s *TargetsService) Update(ctx context.Context, projectSlug, targetSlug str
 		return nil, nil, err
 	}
 	ctx = WithRequestResource(ctx, resourceTarget, targetSlug)
-	u := fmt.Sprintf("/api/v1/%s/%s/%s", s.client.organization, projectSlug, targetSlug)
+	u, err := apiPath(s.client.organization, projectSlug, targetSlug)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Flat body, matching the API's UpdateTargetApiRequest. Only populated
 	// fields are sent so partial (PATCH) updates work.
@@ -150,7 +162,10 @@ func (s *TargetsService) Delete(ctx context.Context, projectSlug, targetSlug str
 		return nil, err
 	}
 	ctx = WithRequestResource(ctx, resourceTarget, targetSlug)
-	u := fmt.Sprintf("/api/v1/%s/%s/%s", s.client.organization, projectSlug, targetSlug)
+	u, err := apiPath(s.client.organization, projectSlug, targetSlug)
+	if err != nil {
+		return nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)
 	if err != nil {

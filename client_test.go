@@ -137,6 +137,7 @@ func TestClient_Secrets_GetProjectSecrets(t *testing.T) {
 					"format": "hierarchy",
 					"levels": {
 						"project": {
+							"id": 42,
 							"encrypted": false,
 							"content": "DATABASE_URL=encrypted-value-here\nAPI_KEY=encrypted-api-key",
 							"source": "my-project"
@@ -169,6 +170,7 @@ func TestClient_Secrets_GetProjectSecrets(t *testing.T) {
 	// Check that we have the project level
 	projectLevel, exists := secretsResp.Data.Attributes.Levels["project"]
 	assert.True(t, exists)
+	assert.Equal(t, 42, projectLevel.ID)
 	assert.Equal(t, "my-project", projectLevel.Source)
 	assert.Contains(t, projectLevel.Content, "DATABASE_URL=encrypted-value-here")
 	assert.Contains(t, projectLevel.Content, "API_KEY=encrypted-api-key")

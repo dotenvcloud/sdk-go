@@ -351,8 +351,41 @@ type SecretsHierarchyResponse struct {
 	} `json:"meta"`
 }
 
+// RetrieveResult is the response of SecretsService.Retrieve.
+type RetrieveResult struct {
+	Data struct {
+		Type       string             `json:"type"`
+		Attributes RetrieveAttributes `json:"attributes"`
+	} `json:"data"`
+	Meta RetrieveMeta `json:"meta"`
+}
+
+// RetrieveAttributes holds the merged content (merge "true" or "both") and/or
+// the per-level blobs (merge "false" or "both").
+type RetrieveAttributes struct {
+	Encrypted bool                   `json:"encrypted"`
+	Format    string                 `json:"format"`
+	Content   string                 `json:"content,omitempty"`
+	Levels    map[string]SecretLevel `json:"levels,omitempty"`
+}
+
+// RetrieveMeta describes a Retrieve response.
+type RetrieveMeta struct {
+	APIPath   string `json:"api_path"`
+	Format    string `json:"format"`
+	Merged    string `json:"merged"`
+	Timestamp string `json:"timestamp"`
+	Hierarchy struct {
+		Project     string  `json:"project"`
+		Target      *string `json:"target"`
+		Environment *string `json:"environment"`
+	} `json:"hierarchy"`
+	Action string `json:"action"`
+}
+
 // SecretLevel represents a single level of secrets in the hierarchy
 type SecretLevel struct {
+	ID        int    `json:"id,omitempty"` // secret id, used as RotatedSecret.ID
 	Encrypted bool   `json:"encrypted"`
 	Content   string `json:"content"`
 	Source    string `json:"source"`

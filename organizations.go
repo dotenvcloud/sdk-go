@@ -2,7 +2,6 @@ package dotenv
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 )
 
@@ -43,7 +42,10 @@ func (s *OrganizationsService) List(ctx context.Context, opts *ListOptions) ([]*
 // organizations up by slug.
 func (s *OrganizationsService) Get(ctx context.Context, ulid string) (*Organization, *http.Response, error) {
 	ctx = WithRequestResource(ctx, resourceOrganization, ulid)
-	u := fmt.Sprintf("/api/v1/organizations/%s", ulid)
+	u, err := apiPath("organizations", ulid)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
 	if err != nil {
@@ -92,7 +94,10 @@ func (s *OrganizationsService) Update(
 	ctx context.Context, id string, org *OrganizationUpdateRequest,
 ) (*Organization, *http.Response, error) {
 	ctx = WithRequestResource(ctx, resourceOrganization, id)
-	u := fmt.Sprintf("/api/v1/organizations/%s", id)
+	u, err := apiPath("organizations", id)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "PATCH", u, org)
 	if err != nil {
@@ -116,7 +121,10 @@ func (s *OrganizationsService) Update(
 // Delete deletes an organization
 func (s *OrganizationsService) Delete(ctx context.Context, id string) (*http.Response, error) {
 	ctx = WithRequestResource(ctx, resourceOrganization, id)
-	u := fmt.Sprintf("/api/v1/organizations/%s", id)
+	u, err := apiPath("organizations", id)
+	if err != nil {
+		return nil, err
+	}
 
 	req, err := s.client.NewRequest(ctx, "DELETE", u, nil)
 	if err != nil {

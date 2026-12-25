@@ -2,7 +2,6 @@ package dotenv
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 )
 
@@ -25,13 +24,16 @@ func (s *SecretsService) GetProjectSecrets(
 
 	// Build URL with path segments, NOT query parameters
 	// Using the SHORT format as confirmed by curl tests
-	var u string
-	if environment != "" && target != "" {
-		u = fmt.Sprintf("/api/v1/%s/%s/%s/%s/secrets", s.client.organization, project, target, environment)
-	} else if target != "" {
-		u = fmt.Sprintf("/api/v1/%s/%s/%s/secrets", s.client.organization, project, target)
-	} else {
-		u = fmt.Sprintf("/api/v1/%s/%s/secrets", s.client.organization, project)
+	segments := []string{s.client.organization, project}
+	if target != "" {
+		segments = append(segments, target)
+		if environment != "" {
+			segments = append(segments, environment)
+		}
+	}
+	u, err := apiPath(append(segments, "secrets")...)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	req, err := s.client.NewRequest(ctx, "GET", u, nil)
@@ -48,16 +50,55 @@ func (s *SecretsService) GetProjectSecrets(
 	return &apiResp, resp, nil
 }
 
+const defaultRetrieveAction = "read"
+
+// Retrieve fetches secrets for params.Action "read" (default) or "decrypt".
+// Raw is ignored: the JSON response is always requested. "key:retrieve"
+// returns a different shape; use Encryption.GetEncryptionKey instead.
+func (s *SecretsService) Retrieve(ctx context.Context, params RetrieveParams) (*RetrieveResult, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
+	}
+	ctx = withDeepestResource(ctx, params.Project, params.Target, params.Environment)
+	u, err := apiPath(s.client.organization, "secrets", "retrieve")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if params.Action == "" {
+		params.Action = defaultRetrieveAction
+	}
+	params.Raw = false
+
+	req, err := s.client.NewRequest(ctx, "POST", u, params)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var result RetrieveResult
+	resp, err := s.client.Do(ctx, req, &result)
+	if err != nil {
+		return nil, resp, err
+	}
+
+	return &result, resp, nil
+}
+
 // RetrieveSecrets fetches secrets with complex queries
+//
+// Deprecated: use Retrieve.
 func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrieveParams) (map[string]string, *http.Response, error) {
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, nil, err
 	}
-	u := fmt.Sprintf("/api/v1/%s/secrets/retrieve", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "retrieve")
+	if err != nil {
+		return nil, nil, err
+	}
 
 	// Default action to 'read' if not specified
 	if params.Action == "" {
-		params.Action = "read"
+		params.Action = defaultRetrieveAction
 	}
 
 	req, err := s.client.NewRequest(ctx, "POST", u, params)
@@ -140,7 +181,10 @@ func (s *SecretsService) StoreSecretsWithProofs(
 		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
-	u := fmt.Sprintf("/api/v1/%s/secrets/store", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "store")
+	if err != nil {
+		return nil, err
+	}
 
 	body := StoreSecretsRequest{
 		Project:     project,
@@ -166,7 +210,10 @@ func (s *SecretsService) DeleteSecretLevel(ctx context.Context, project, target,
 		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
-	u := fmt.Sprintf("/api/v1/%s/secrets/delete", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "delete")
+	if err != nil {
+		return nil, err
+	}
 
 	body := DeleteSecretsRequest{
 		Project:     project,
@@ -192,7 +239,10 @@ func (s *SecretsService) DeleteSecretLevelWithOptions(
 		return nil, err
 	}
 	ctx = withDeepestResource(ctx, project, target, environment)
-	u := fmt.Sprintf("/api/v1/%s/secrets/delete", s.client.organization)
+	u, err := apiPath(s.client.organization, "secrets", "delete")
+	if err != nil {
+		return nil, err
+	}
 
 	body := DeleteSecretsRequest{
 		Project:     project,

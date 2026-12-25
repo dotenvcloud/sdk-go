@@ -2,9 +2,11 @@ package dotenv_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,8 @@ import (
 const (
 	apiKeysOrg            = "01htest0000000000000000000"
 	testAbilitySecretRead = "secret:read"
+	testAPIKeyName        = "CI key"
+	testExpirationCustom  = "custom"
 )
 
 func TestAPIKeysService_List(t *testing.T) {
@@ -145,4 +149,59 @@ func TestAPIKeysService_ErrorResponse(t *testing.T) {
 	_, resp, err := newTestClient(server).APIKeys.List(context.Background(), apiKeysOrg)
 	closeBody(resp)
 	assert.Error(t, err)
+}
+
+func captureAPIKeyBody(t *testing.T, status int, response string, got map[string]any) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(response))
+	}))
+}
+
+func TestAPIKeysService_Create_Expiration(t *testing.T) {
+	expiresAt := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		expiresAt *time.Time
+		want      any
+	}{
+		"with expires_at":    {&expiresAt, testExpirationCustom},
+		"without expires_at": {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := map[string]any{}
+			server := captureAPIKeyBody(t, http.StatusCreated, `{"token":{"name":"CI key","token":"dotenv_abc123"}}`, got)
+			defer server.Close()
+
+			_, resp, err := newTestClient(server).APIKeys.Create(context.Background(), apiKeysOrg, dotenv.APIKeyCreateRequest{
+				Name: testAPIKeyName, Abilities: []string{testAbilitySecretRead}, ExpiresAt: tc.expiresAt,
+			})
+			require.NoError(t, err)
+			closeBody(resp)
+
+			assert.Equal(t, tc.want, got["expiration"])
+			if tc.expiresAt != nil {
+				assert.Equal(t, "2030-01-02T00:00:00Z", got["expires_at"])
+			} else {
+				assert.NotContains(t, got, "expires_at")
+			}
+		})
+	}
+}
+
+func TestAPIKeysService_Update_Expiration(t *testing.T) {
+	expiresAt := time.Date(2030, 1, 2, 0, 0, 0, 0, time.UTC)
+	got := map[string]any{}
+	server := captureAPIKeyBody(t, http.StatusOK, `{"data":{"id":"7","name":"CI key"}}`, got)
+	defer server.Close()
+
+	_, resp, err := newTestClient(server).APIKeys.Update(
+		context.Background(), apiKeysOrg, "7", dotenv.APIKeyUpdateRequest{ExpiresAt: &expiresAt},
+	)
+	require.NoError(t, err)
+	closeBody(resp)
+
+	assert.Equal(t, map[string]any{"expiration": testExpirationCustom, "expires_at": "2030-01-02T00:00:00Z"}, got)
 }
