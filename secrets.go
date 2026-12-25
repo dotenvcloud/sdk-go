@@ -48,7 +48,40 @@ func (s *SecretsService) GetProjectSecrets(
 	return &apiResp, resp, nil
 }
 
+const defaultRetrieveAction = "read"
+
+// Retrieve fetches secrets for params.Action "read" (default) or "decrypt".
+// Raw is ignored: the JSON response is always requested. "key:retrieve"
+// returns a different shape; use Encryption.GetEncryptionKey instead.
+func (s *SecretsService) Retrieve(ctx context.Context, params RetrieveParams) (*RetrieveResult, *http.Response, error) {
+	if err := s.client.requireOrganization(); err != nil {
+		return nil, nil, err
+	}
+	ctx = withDeepestResource(ctx, params.Project, params.Target, params.Environment)
+	u := fmt.Sprintf("/api/v1/%s/secrets/retrieve", s.client.organization)
+
+	if params.Action == "" {
+		params.Action = defaultRetrieveAction
+	}
+	params.Raw = false
+
+	req, err := s.client.NewRequest(ctx, "POST", u, params)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var result RetrieveResult
+	resp, err := s.client.Do(ctx, req, &result)
+	if err != nil {
+		return nil, resp, err
+	}
+
+	return &result, resp, nil
+}
+
 // RetrieveSecrets fetches secrets with complex queries
+//
+// Deprecated: use Retrieve.
 func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrieveParams) (map[string]string, *http.Response, error) {
 	if err := s.client.requireOrganization(); err != nil {
 		return nil, nil, err
@@ -57,7 +90,7 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 
 	// Default action to 'read' if not specified
 	if params.Action == "" {
-		params.Action = "read"
+		params.Action = defaultRetrieveAction
 	}
 
 	req, err := s.client.NewRequest(ctx, "POST", u, params)

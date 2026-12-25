@@ -80,7 +80,8 @@ export DOTENV_BASE_URL=https://dotenv.test
 
 ### Secrets
 - `GetProjectSecrets(ctx, project, target, environment)` - Get each level's encrypted blob; `Levels[name].ID` is the level's secret id, sent as `RotatedSecret.ID` (`strconv.Itoa`) to `RotateClientKeys`
-- `RetrieveSecrets(ctx, params)` - Retrieve secrets with complex queries
+- `Retrieve(ctx, params)` - Retrieve secrets (`Action` "read" or "decrypt", `Merge` "false", "true" or "both"); returns merged `Content` and/or per-level `Levels` plus `Meta`
+- `RetrieveSecrets(ctx, params)` - Deprecated: use `Retrieve`
 - `PushSecrets(ctx, project, secrets)` - Push multiple secrets
 - `List(ctx, projectSlug, opts)` - List all secrets
 - `Get(ctx, projectSlug, secretKey)` - Get a specific secret
@@ -188,6 +189,24 @@ opts := &dotenv.ListOptions{
     },
 }
 ```
+
+### Retrieving Secrets
+
+```go
+out, _, err := client.Secrets.Retrieve(ctx, dotenv.RetrieveParams{
+    Project:     "my-project",
+    Target:      "production",
+    Environment: "web",
+    Action:      "decrypt",
+    Merge:       "true",
+})
+if err != nil {
+    log.Fatal(err)
+}
+fmt.Print(out.Data.Attributes.Content)
+```
+
+`Merge` "true" or "both" requires `Action: "decrypt"`, which only server-managed projects support (`Encrypted` is `true` and `Content` is empty otherwise). With `Merge: "false"` each level is returned under `out.Data.Attributes.Levels` ("project", "target", "environment") with its secret `ID`, `Content` and `Source`; for client-managed projects the content is encrypted and is decrypted locally.
 
 ### Context Support
 
