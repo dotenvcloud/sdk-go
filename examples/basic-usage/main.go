@@ -61,7 +61,7 @@ func listOrganizations(ctx context.Context, client *dotenv.Client) []*dotenv.Org
 		return nil
 	}
 	for _, org := range orgs {
-		fmt.Printf("Organization: %s (%s) - Status: %s\n", org.Name, org.Slug, org.Status)
+		fmt.Printf("Organization: %s (%s) - Status: %s\n", org.Name, org.ULID, org.Status)
 	}
 	return orgs
 }
