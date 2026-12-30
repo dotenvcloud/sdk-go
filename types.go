@@ -6,9 +6,11 @@ import (
 
 // Organization represents a DotEnv organization
 type Organization struct {
-	ID        string    `json:"id"`
-	ULID      string    `json:"ulid"`
-	Name      string    `json:"name"`
+	ID   string `json:"id"`
+	ULID string `json:"ulid"`
+	Name string `json:"name"`
+	// Deprecated: the API no longer sends an organization slug, so Slug is
+	// always empty. Use ULID to identify an organization.
 	Slug      string    `json:"slug"`
 	Status    string    `json:"status"`
 	PlanName  string    `json:"plan_name"`

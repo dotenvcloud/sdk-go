@@ -23,9 +23,11 @@ type User struct {
 
 // UserOrganization represents a user's organization membership
 type UserOrganization struct {
-	ID       string    `json:"id"`
-	ULID     string    `json:"ulid"`
-	Name     string    `json:"name"`
+	ID   string `json:"id"`
+	ULID string `json:"ulid"`
+	Name string `json:"name"`
+	// Deprecated: the API no longer sends an organization slug, so Slug is
+	// always empty. Use ULID to identify an organization.
 	Slug     string    `json:"slug"`
 	Role     string    `json:"role"`
 	JoinedAt time.Time `json:"joined_at"`

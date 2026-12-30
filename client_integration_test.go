@@ -52,7 +52,7 @@ func TestIntegration_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, orgs, 1)
 
-	org, resp, err := client.Organizations.Get(ctx, orgs[0].Slug)
+	org, resp, err := client.Organizations.Get(ctx, orgs[0].ULID)
 	closeBody(resp)
 	require.NoError(t, err)
 	assert.Equal(t, orgs[0].ID, org.ID)
@@ -237,7 +237,6 @@ func integrationOrganization() map[string]any {
 	return integrationResource(testTypeOrganizations, testOrgID, map[string]any{
 		"ulid":      testOrgULID,
 		testKeyName: testOrgName,
-		testKeySlug: testOrgSlug,
 		"status":    testStatusActive,
 	})
 }
@@ -252,7 +251,7 @@ func createIntegrationServer(t *testing.T, ciphertext string) *httptest.Server {
 	mux.HandleFunc("GET /api/v1/organizations", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, map[string]any{testKeyData: []any{integrationOrganization()}})
 	})
-	mux.HandleFunc("GET /api/v1/organizations/"+testOrgSlug, func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/v1/organizations/"+testOrgULID, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(t, w, map[string]any{testKeyData: integrationOrganization()})
 	})
 	mux.HandleFunc("GET "+orgPrefix+"/projects", func(w http.ResponseWriter, _ *http.Request) {
