@@ -70,23 +70,27 @@ func TestClientOutdatedErrorIsMapped(t *testing.T) {
 }
 
 func TestTypedErrorsKeepTheServerErrorCode(t *testing.T) {
-	for status, code := range map[int]string{
-		401: dotenv.CodeInvalidToken,
-		402: dotenv.CodePlanLimitExceeded,
-		403: dotenv.CodeInsufficientPermissions,
-		404: dotenv.CodeNotFound,
-		409: dotenv.CodeRotationInProgress,
-		422: dotenv.CodeValidationFailed,
-		429: dotenv.CodeRateLimitExceeded,
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{
+		{401, dotenv.CodeInvalidToken},
+		{402, dotenv.CodePlanLimitExceeded},
+		{403, dotenv.CodeInsufficientPermissions},
+		{404, dotenv.CodeNotFound},
+		{409, dotenv.CodeRotationInProgress},
+		{422, dotenv.CodeValidationFailed},
+		{422, dotenv.CodeKeyProofMismatch},
+		{429, dotenv.CodeRateLimitExceeded},
 	} {
-		client, _, done := captureBody(t, `{"error":"`+code+`","message":"m","errors":{"name":["bad"]}}`, status)
+		client, _, done := captureBody(t, `{"error":"`+tc.code+`","message":"m","errors":{"name":["bad"]}}`, tc.status)
 		_, resp, err := client.Projects.Get(context.Background(), "p")
 		closeBody(resp)
 		done()
 
 		var apiErr *dotenv.ErrorResponse
-		if !errors.As(err, &apiErr) || apiErr.ErrorCode != code {
-			t.Errorf("status %d: err = %T %v, want ErrorCode %q", status, err, err, code)
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode != tc.code {
+			t.Errorf("status %d: err = %T %v, want ErrorCode %q", tc.status, err, err, tc.code)
 		}
 	}
 }

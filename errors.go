@@ -112,6 +112,15 @@ func (e *ErrAPI) Error() string {
 
 func (e *ErrAPI) Unwrap() error { return e.Sentinel }
 
+// As lets errors.As reach the *ErrorResponse behind the sentinel.
+func (e *ErrAPI) As(target any) bool {
+	if t, ok := target.(**ErrorResponse); ok && e.ErrorResponse != nil {
+		*t = e.ErrorResponse
+		return true
+	}
+	return false
+}
+
 // IsClientManagedEncryption reports whether err (or any wrapped error) is
 // the server's `client_managed_encryption` response.
 //
