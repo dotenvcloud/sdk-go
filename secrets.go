@@ -142,10 +142,10 @@ func (s *SecretsService) RetrieveSecrets(ctx context.Context, params RetrievePar
 // StoreSecrets upserts the encrypted .env blob for a level (the deepest of
 // project/target/environment provided; target/environment may be empty).
 // content must already be encrypted — it is the inverse of the per-level
-// content returned by GetProjectSecrets. keyProof is sent as the pre-v2 proof;
-// use StoreSecretsWithProofs to send both formats.
+// content returned by GetProjectSecrets. keyProof is the v2 proof (see
+// DeriveKeyProof), needed for client-managed projects.
 func (s *SecretsService) StoreSecrets(ctx context.Context, project, target, environment, content, keyProof string) (*http.Response, error) {
-	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{Legacy: keyProof}, false)
+	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{V2: keyProof}, false)
 }
 
 // withDeepestResource tags the request with the deepest hierarchy level
@@ -169,11 +169,11 @@ func withDeepestResource(ctx context.Context, project, target, environment strin
 func (s *SecretsService) StoreSecretsWithOptions(
 	ctx context.Context, project, target, environment, content, keyProof string, noBackup bool,
 ) (*http.Response, error) {
-	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{Legacy: keyProof}, noBackup)
+	return s.StoreSecretsWithProofs(ctx, project, target, environment, content, KeyProofs{V2: keyProof}, noBackup)
 }
 
-// StoreSecretsWithProofs stores a level's encrypted blob, sending both key
-// proof formats (see DeriveKeyProofs) for client-managed projects.
+// StoreSecretsWithProofs is StoreSecretsWithOptions with the proof in a
+// KeyProofs.
 func (s *SecretsService) StoreSecretsWithProofs(
 	ctx context.Context, project, target, environment, content string, proofs KeyProofs, noBackup bool,
 ) (*http.Response, error) {

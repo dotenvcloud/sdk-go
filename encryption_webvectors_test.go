@@ -100,21 +100,18 @@ func TestDeriveDataKeyVector(t *testing.T) {
 	}
 }
 
-// TestDataKeyRoundTrip confirms a passphrase-derived key encrypts and decrypts
-// through the AES-256-GCM layer (the derived key is exactly 32 bytes, so the
-// crypto layer's padKey is a no-op on it).
 func TestDataKeyRoundTrip(t *testing.T) {
 	key, err := DeriveDataKey("hunter2", "AAECAwQFBgcICQoLDA0ODw==", 1000)
 	if err != nil {
 		t.Fatalf("DeriveDataKey: %v", err)
 	}
-	ct, err := EncryptWithProjectKey(testRoundTripPlaintext, string(key))
+	ct, err := EncryptWithDataKey(testRoundTripPlaintext, key)
 	if err != nil {
-		t.Fatalf("EncryptWithProjectKey: %v", err)
+		t.Fatalf("EncryptWithDataKey: %v", err)
 	}
-	pt, err := DecryptWithProjectKey(ct, string(key))
+	pt, err := DecryptWithDataKey(ct, key)
 	if err != nil {
-		t.Fatalf("DecryptWithProjectKey: %v", err)
+		t.Fatalf("DecryptWithDataKey: %v", err)
 	}
 	if pt != testRoundTripPlaintext {
 		t.Fatalf("round-trip got %q, want %q", pt, testRoundTripPlaintext)

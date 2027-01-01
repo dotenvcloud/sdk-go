@@ -89,7 +89,7 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `GetProjectSecrets(ctx, project, target, environment)` - Get each level's encrypted blob; `Levels[name].ID` is the level's secret id, sent as `RotatedSecret.ID` (`strconv.Itoa`) to `RotateClientKeys`
 - `Retrieve(ctx, params)` - Retrieve secrets (`Action` "read" or "decrypt", `Merge` "false", "true" or "both"); returns merged `Content` and/or per-level `Levels` plus `Meta`
 - `RetrieveSecrets(ctx, params)` - Deprecated: use `Retrieve`
-- `StoreSecretsWithProofs(ctx, project, target, environment, content, proofs, noBackup)` - Store a level's encrypted blob (`StoreSecrets` sends the pre-v2 proof only)
+- `StoreSecrets(ctx, project, target, environment, content, keyProof)` / `StoreSecretsWithOptions(..., noBackup)` - Store a level's encrypted blob; `keyProof` is the v2 key proof (client-managed projects)
 - `DeleteSecretLevel(ctx, project, target, environment)` / `DeleteSecretLevelWithOptions(..., noBackup)` - Clear a level's blob
 
 ### Targets & Environments
@@ -101,10 +101,10 @@ export DOTENV_BASE_URL=https://dotenv.test
 - `GetKeyHistory(ctx, project)` - List encryption key version history
 - `RotateEncryptionKey(ctx, project, opts)` - Rotate a server-managed key
 - `RotateClientKeys(ctx, project, req)` - Rotate a client-managed key
-- `ListPendingReencrypt(ctx, project, limit)` / `SubmitReencryptedHistoryWithProofs(...)` - Client-driven history re-encryption
-- `DeriveKeyProofs(key, salt, iterations)` - Both key proof formats to send on writes (`StoreSecretsWithProofs`, `SubmitReencryptedHistoryWithProofs`)
+- `ListPendingReencrypt(ctx, project, limit)` / `SubmitReencryptedHistory(ctx, project, versions, keyProof)` - Client-driven history re-encryption
+- `DeriveKeyProof(key, salt, iterations)` - The v2 key proof to send on writes
 - `GenerateKeyProof(key)` - Salt and v2 proof for a new client-managed key
-- `VerifyKeyProof(key, salt, iterations, proof)` - Validate a key against a proof in either format
+- `VerifyKeyProof(key, salt, iterations, proof)` - Validate a key against a v2 proof
 
 ### Secret Versions
 - `SecretVersions.List(ctx, project, target, environment, opts)` - List backup version history
@@ -115,27 +115,31 @@ export DOTENV_BASE_URL=https://dotenv.test
 
 ## Encryption
 
-The SDK provides built-in AES-256-GCM encryption:
+The SDK provides built-in AES-256-GCM encryption. For a client-managed project the data key is derived from your key with PBKDF2-HMAC-SHA256, using the salt and iteration count stored with the project's key proof (`KeyCheckSalt`, `KeyCheckIterations`):
 
 ```go
-// Generate a new key
-key, err := dotenv.GenerateKey()
+// A new key: generate its salt, iteration count and v2 proof
+salt, proof, iterations, err := dotenv.GenerateKeyProof(key)
 if err != nil {
     log.Fatal(err)
 }
 
 // Encrypt data
-encrypted, err := dotenv.Encrypt("sensitive-data", key)
+encrypted, err := dotenv.EncryptWithKey("sensitive-data", key, salt, iterations)
 if err != nil {
     log.Fatal(err)
 }
 
 // Decrypt data
-decrypted, err := dotenv.Decrypt(encrypted, key)
+decrypted, err := dotenv.DecryptWithKey(encrypted, key, salt, iterations)
 if err != nil {
     log.Fatal(err)
 }
 ```
+
+`DeriveDataKey` returns the 32-byte data key for use with `EncryptWithDataKey` / `DecryptWithDataKey` when encrypting many values.
+
+Deprecated, kept for compatibility: `Encrypt`, `Decrypt`, `DeriveProjectKey`, `EncryptWithProjectKey` and `DecryptWithProjectKey` pad or truncate the key to 32 bytes; `DecryptWithLegacyProjectKey` reads data written that way under a key without a salt. `DeriveLegacyKeyProof` and `DeriveKeyProofs` remain, but the server accepts only the v2 proof.
 
 ## Error Handling
 

@@ -32,7 +32,6 @@ const (
 	testCiphertext       = "CIPHER"
 	testNewCiphertext    = "NEWCIPHER"
 	testKeyProof         = "PROOF"
-	testLegacyProof      = "LEGACY"
 	testV2Proof          = "v2:NEW"
 	testSaltB64          = "U0FMVA=="
 	testHistoryReEncrypt = "re_encrypt"

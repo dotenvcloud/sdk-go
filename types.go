@@ -149,10 +149,11 @@ type StoreSecretsRequest struct {
 	Target      string `json:"target,omitempty"`
 	Environment string `json:"environment,omitempty"`
 	Content     string `json:"content"`
-	// KeyProof proves the client holds the project's key (client-managed only);
-	// the server rejects a mismatch so a wrong key cannot corrupt secrets.
+	// Deprecated: send KeyProofV2.
 	KeyProof string `json:"key_proof,omitempty"`
-	// KeyProofV2 is the v2 proof (see DeriveKeyProof).
+	// KeyProofV2 proves the client holds the project's key (client-managed
+	// only, see DeriveKeyProof); the server rejects a mismatch so a wrong key
+	// cannot corrupt secrets.
 	KeyProofV2 string `json:"key_proof_v2,omitempty"`
 	// NoBackup skips writing a backup version for this write.
 	NoBackup bool `json:"no_backup,omitempty"`
@@ -235,7 +236,8 @@ type VersionListOptions struct {
 // RestoreVersionRequest carries the optional client re-encrypted content and the
 // current key proof, needed only when restoring a client-managed old-key version.
 type RestoreVersionRequest struct {
-	Content    string `json:"content,omitempty"`
+	Content string `json:"content,omitempty"`
+	// Deprecated: send KeyProofV2.
 	KeyProof   string `json:"key_proof,omitempty"`
 	KeyProofV2 string `json:"key_proof_v2,omitempty"`
 }

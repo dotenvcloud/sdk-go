@@ -62,14 +62,14 @@ func TestKeyProofV2SharedVectors(t *testing.T) {
 	}
 }
 
-func TestDeriveKeyProofsReturnsBothFormats(t *testing.T) {
+func TestDeriveKeyProofsReturnsOnlyTheV2Proof(t *testing.T) {
 	v := loadKeyProofVectors(t)
 	c := v.Cases[0]
 	proofs, err := DeriveKeyProofs(c.Key, v.SaltB64, v.Iterations)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if proofs.Legacy != c.ProofV1 || proofs.V2 != c.ProofV2 {
+	if proofs.Legacy != "" || proofs.V2 != c.ProofV2 {
 		t.Fatalf("got %+v", proofs)
 	}
 }
@@ -88,18 +88,18 @@ func TestGenerateKeyProofIsV2(t *testing.T) {
 	}
 }
 
-func TestVerifyKeyProofAcceptsBothFormats(t *testing.T) {
+func TestVerifyKeyProofAcceptsOnlyV2Proofs(t *testing.T) {
 	v := loadKeyProofVectors(t)
 	c := v.Cases[0]
-	for _, stored := range []string{c.ProofV1, c.ProofV2} {
-		ok, err := VerifyKeyProof(c.Key, v.SaltB64, v.Iterations, stored)
-		if err != nil || !ok {
-			t.Fatalf("stored %q: ok=%v err=%v", stored, ok, err)
-		}
-		ok, _ = VerifyKeyProof("wrong", v.SaltB64, v.Iterations, stored)
-		if ok {
-			t.Fatalf("wrong key verified against %q", stored)
-		}
+	ok, err := VerifyKeyProof(c.Key, v.SaltB64, v.Iterations, c.ProofV2)
+	if err != nil || !ok {
+		t.Fatalf("v2 proof: ok=%v err=%v", ok, err)
+	}
+	if ok, _ = VerifyKeyProof("wrong", v.SaltB64, v.Iterations, c.ProofV2); ok {
+		t.Fatal("wrong key verified against the v2 proof")
+	}
+	if ok, err = VerifyKeyProof(c.Key, v.SaltB64, v.Iterations, c.ProofV1); err != nil || ok {
+		t.Fatalf("legacy proof: ok=%v err=%v", ok, err)
 	}
 }
 
