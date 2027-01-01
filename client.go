@@ -450,9 +450,9 @@ func decodeErrorBody(r *http.Response) (*ErrorResponse, errorBodyExtras) {
 
 func paymentRequiredError(errorResponse *ErrorResponse, extra errorBodyExtras) error {
 	switch errorResponse.ErrorCode {
-	case "plan_limit_exceeded":
+	case CodePlanLimitExceeded:
 		return &ErrPlanLimitExceeded{Message: errorResponse.Message, Resource: extra.Resource, UpgradeURL: extra.UpgradeURL}
-	case "payment_overdue":
+	case CodePaymentOverdue:
 		return &ErrPaymentOverdue{Message: errorResponse.Message, PayURL: extra.PayURL}
 	}
 	return errorResponse

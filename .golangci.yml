@@ -56,6 +56,9 @@ linters:
       line-length: 140
     misspell:
       locale: US
+      ignore-rules: # API error codes
+        - cancelled
+        - cancelling
     nolintlint:
       require-explanation: false
       require-specific: false

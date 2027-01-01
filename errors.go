@@ -35,7 +35,8 @@ func (e *ErrorResponse) Error() string {
 // `ErrValidation` / `ErrorResponse` callers continue to work.
 var (
 	// ErrClientManagedEncryption — server returned `client_managed_encryption`.
-	// Caller must supply their own key (CLI prompts for --client-key).
+	//
+	// Deprecated: The API no longer sends this code.
 	ErrClientManagedEncryption = errors.New("project uses client-managed encryption")
 
 	// ErrInvalidParameterCombination — server returned
@@ -57,8 +58,9 @@ var (
 	// the project's key uses the v2 proof and none was sent.
 	ErrKeyProofClientOutdated = errors.New("project key needs a newer client; update the dotEnv CLI or SDK")
 
-	// ErrKeyVersionConflict — server returned `key_version_conflict`: a re-encrypt
-	// submission raced a rotation; refetch the pending set and retry.
+	// ErrKeyVersionConflict — server returned `key_version_conflict`.
+	//
+	// Deprecated: The API no longer sends this code.
 	ErrKeyVersionConflict = errors.New("key version conflict; refetch pending versions and retry")
 
 	// ErrContentRequiredForOldKey — server returned `content_required_for_old_key`:
@@ -80,15 +82,15 @@ var (
 // added here surface to callers via `errors.Is`.
 var errCodeMap = map[string]error{
 	"client_managed_encryption":     ErrClientManagedEncryption,
-	"invalid_parameter_combination": ErrInvalidParameterCombination,
-	"no_active_encryption_key":      ErrNoActiveEncryptionKey,
-	"key_proof_mismatch":            ErrKeyProofMismatch,
-	"key_proof_required":            ErrKeyProofRequired,
-	"key_proof_client_outdated":     ErrKeyProofClientOutdated,
+	CodeInvalidParameterCombination: ErrInvalidParameterCombination,
+	CodeNoActiveEncryptionKey:       ErrNoActiveEncryptionKey,
+	CodeKeyProofMismatch:            ErrKeyProofMismatch,
+	CodeKeyProofRequired:            ErrKeyProofRequired,
+	CodeKeyProofClientOutdated:      ErrKeyProofClientOutdated,
 	"key_version_conflict":          ErrKeyVersionConflict,
-	"content_required_for_old_key":  ErrContentRequiredForOldKey,
-	"version_protected":             ErrVersionProtected,
-	"version_locked":                ErrVersionLocked,
+	CodeContentRequiredForOldKey:    ErrContentRequiredForOldKey,
+	CodeVersionProtected:            ErrVersionProtected,
+	CodeVersionLocked:               ErrVersionLocked,
 }
 
 // ErrAPI wraps an ErrorResponse with a sentinel for `errors.Is` while keeping
@@ -112,6 +114,8 @@ func (e *ErrAPI) Unwrap() error { return e.Sentinel }
 
 // IsClientManagedEncryption reports whether err (or any wrapped error) is
 // the server's `client_managed_encryption` response.
+//
+// Deprecated: The API no longer sends this code.
 func IsClientManagedEncryption(err error) bool {
 	return errors.Is(err, ErrClientManagedEncryption)
 }
