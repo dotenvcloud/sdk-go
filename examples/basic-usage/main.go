@@ -133,15 +133,17 @@ func showErrorHandling(ctx context.Context, client *dotenv.Client) {
 func showEncryption() {
 	fmt.Println("\n=== Encryption Example ===")
 
-	// Generate a key
-	key, err := dotenv.GenerateKey()
+	// A client-managed project stores a salt and iteration count with its key
+	// proof; the data key is derived from the key and those two values.
+	key := "my-project-key"
+	salt, _, iterations, err := dotenv.GenerateKeyProof(key)
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	// Encrypt some data
 	secret := "my-database-password"
-	encrypted, err := dotenv.Encrypt(secret, key)
+	encrypted, err := dotenv.EncryptWithKey(secret, key, salt, iterations)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -150,7 +152,7 @@ func showEncryption() {
 	fmt.Printf("Encrypted: %s\n", encrypted)
 
 	// Decrypt
-	decrypted, err := dotenv.Decrypt(encrypted, key)
+	decrypted, err := dotenv.DecryptWithKey(encrypted, key, salt, iterations)
 	if err != nil {
 		log.Fatal(err)
 	}

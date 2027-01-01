@@ -37,11 +37,14 @@ func TestStoreSecrets_RequestShape(t *testing.T) {
 		t.Errorf("path = %q, want /api/v1/test-org/secrets/store", gotPath)
 	}
 	for k, want := range map[string]string{
-		testFieldProject: testProject, "target": testTarget, "environment": "web", testFieldContent: "CIPHERTEXT", "key_proof": "PROOF123",
+		testFieldProject: testProject, "target": testTarget, "environment": "web", testFieldContent: "CIPHERTEXT", "key_proof_v2": "PROOF123",
 	} {
 		if got, _ := gotBody[k].(string); got != want {
 			t.Errorf("body[%q] = %q, want %q", k, got, want)
 		}
+	}
+	if _, ok := gotBody["key_proof"]; ok {
+		t.Errorf("body has key_proof: %v", gotBody)
 	}
 }
 

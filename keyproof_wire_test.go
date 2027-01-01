@@ -24,37 +24,37 @@ func captureBody(t *testing.T, reply string, status int) (client *dotenv.Client,
 	return client, func() map[string]any { return captured }, server.Close
 }
 
-func TestStoreSecretsWithProofsSendsBothProofs(t *testing.T) {
+func TestStoreSecretsWithProofsSendsOnlyTheV2Proof(t *testing.T) {
 	client, body, done := captureBody(t, `{"data":{"type":"secrets"},"message":"ok"}`, 200)
 	defer done()
 
 	resp, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", testCiphertext,
-		dotenv.KeyProofs{Legacy: testLegacyProof, V2: testV2Proof}, true)
+		dotenv.KeyProofs{V2: testV2Proof}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 
 	b := body()
-	if b["key_proof"] != testLegacyProof || b["key_proof_v2"] != testV2Proof || b["no_backup"] != true {
+	if _, sent := b["key_proof"]; sent || b["key_proof_v2"] != testV2Proof || b["no_backup"] != true {
 		t.Fatalf("body = %v", b)
 	}
 }
 
-func TestSubmitReencryptedHistoryWithProofsSendsBothProofs(t *testing.T) {
+func TestSubmitReencryptedHistorySendsTheProofAsV2(t *testing.T) {
 	client, body, done := captureBody(t, `{"data":{"updated":1,"remaining":0}}`, 200)
 	defer done()
 
-	_, _, resp, err := client.Encryption.SubmitReencryptedHistoryWithProofs(context.Background(), "p",
-		[]dotenv.ReencryptedVersion{{ID: 1, Content: "C"}}, dotenv.KeyProofs{Legacy: testLegacyProof, V2: testV2Proof})
+	updated, remaining, resp, err := client.Encryption.SubmitReencryptedHistory(context.Background(), "p",
+		[]dotenv.ReencryptedVersion{{ID: 1, Content: "C"}}, testV2Proof)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
 
 	b := body()
-	if b["key_proof"] != testLegacyProof || b["key_proof_v2"] != testV2Proof {
-		t.Fatalf("body = %v", b)
+	if _, sent := b["key_proof"]; sent || b["key_proof_v2"] != testV2Proof || updated != 1 || remaining != 0 {
+		t.Fatalf("body = %v, updated = %d, remaining = %d", b, updated, remaining)
 	}
 }
 
@@ -62,7 +62,7 @@ func TestClientOutdatedErrorIsMapped(t *testing.T) {
 	client, _, done := captureBody(t, `{"error":"key_proof_client_outdated","message":"update"}`, 422)
 	defer done()
 
-	resp, err := client.Secrets.StoreSecretsWithProofs(context.Background(), "p", "", "", "C", dotenv.KeyProofs{Legacy: "L"}, false)
+	resp, err := client.Secrets.StoreSecrets(context.Background(), "p", "", "", "C", testV2Proof)
 	defer closeBody(resp)
 	if !errors.Is(err, dotenv.ErrKeyProofClientOutdated) {
 		t.Fatalf("err = %v, want ErrKeyProofClientOutdated", err)

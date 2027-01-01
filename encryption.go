@@ -249,16 +249,16 @@ func (s *EncryptionService) ListPendingReencrypt(
 }
 
 // SubmitReencryptedHistory submits versions re-encrypted under the current key,
-// proven by keyProof (pre-v2 format), returning how many were updated and how
-// many remain. Use SubmitReencryptedHistoryWithProofs to send both formats.
+// proven by keyProof (the v2 proof, see DeriveKeyProof), returning how many were
+// updated and how many remain.
 func (s *EncryptionService) SubmitReencryptedHistory(
 	ctx context.Context, project string, versions []ReencryptedVersion, keyProof string,
 ) (updated, remaining int, resp *http.Response, err error) {
-	return s.SubmitReencryptedHistoryWithProofs(ctx, project, versions, KeyProofs{Legacy: keyProof})
+	return s.SubmitReencryptedHistoryWithProofs(ctx, project, versions, KeyProofs{V2: keyProof})
 }
 
-// SubmitReencryptedHistoryWithProofs submits re-encrypted versions with both key
-// proof formats (see DeriveKeyProofs).
+// SubmitReencryptedHistoryWithProofs is SubmitReencryptedHistory with the proof
+// in a KeyProofs.
 func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
 	ctx context.Context, project string, versions []ReencryptedVersion, proofs KeyProofs,
 ) (updated, remaining int, resp *http.Response, err error) {
@@ -271,9 +271,9 @@ func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
 		return 0, 0, nil, err
 	}
 
-	body := map[string]any{
-		"versions":  versions,
-		"key_proof": proofs.Legacy,
+	body := map[string]any{"versions": versions}
+	if proofs.Legacy != "" {
+		body["key_proof"] = proofs.Legacy
 	}
 	if proofs.V2 != "" {
 		body["key_proof_v2"] = proofs.V2
@@ -298,40 +298,63 @@ func (s *EncryptionService) SubmitReencryptedHistoryWithProofs(
 	return env.Data.Updated, env.Data.Remaining, resp, nil
 }
 
-// Encrypt encrypts data using AES-256-GCM.
+// ErrInvalidDataKey is returned when a data key is not exactly 32 bytes.
+var ErrInvalidDataKey = errors.New("dotenv: data key must be 32 bytes")
+
+// EncryptWithKey encrypts plaintext with AES-256-GCM under the data key derived
+// from key, saltB64 and iterations (see DeriveDataKey). saltB64 and iterations
+// are the project's KeyCheckSalt and KeyCheckIterations.
+func EncryptWithKey(plaintext, key, saltB64 string, iterations int) (string, error) {
+	dataKey, err := DeriveDataKey(key, saltB64, iterations)
+	if err != nil {
+		return "", err
+	}
+	return EncryptWithDataKey(plaintext, dataKey)
+}
+
+// DecryptWithKey decrypts ciphertext written by EncryptWithKey.
+func DecryptWithKey(ciphertext, key, saltB64 string, iterations int) (string, error) {
+	dataKey, err := DeriveDataKey(key, saltB64, iterations)
+	if err != nil {
+		return "", err
+	}
+	return DecryptWithDataKey(ciphertext, dataKey)
+}
+
+// EncryptWithDataKey encrypts plaintext with AES-256-GCM under a 32-byte data
+// key from DeriveDataKey.
+func EncryptWithDataKey(plaintext string, dataKey []byte) (string, error) {
+	if len(dataKey) != 32 {
+		return "", ErrInvalidDataKey
+	}
+	return seal(plaintext, dataKey)
+}
+
+// DecryptWithDataKey decrypts ciphertext written by EncryptWithDataKey.
+func DecryptWithDataKey(ciphertext string, dataKey []byte) (string, error) {
+	if len(dataKey) != 32 {
+		return "", ErrInvalidDataKey
+	}
+	return open(ciphertext, dataKey)
+}
+
+// DecryptWithLegacyProjectKey decrypts ciphertext written under a key that has
+// no salt, using the key string '0'-padded or truncated to 32 bytes.
 //
-// Keys shorter than 32 bytes are silently padded with '0' bytes — this
-// preserves parity with the web application but halves the effective
-// entropy. Prefer EncryptWithStrictKey for new integrations.
+// Deprecated: only for data under a key without a salt. Use DecryptWithKey.
+func DecryptWithLegacyProjectKey(ciphertext, key string) (string, error) {
+	if key == "" {
+		return "", ErrEmptyKey
+	}
+	return open(ciphertext, padKey([]byte(key)))
+}
+
+// Encrypt encrypts data using AES-256-GCM, '0'-padding a key shorter than 32
+// bytes and truncating a longer one.
+//
+// Deprecated: Use EncryptWithKey or EncryptWithDataKey.
 func Encrypt(plaintext string, key []byte) (string, error) {
-	// Apply key padding to ensure key is exactly 32 bytes
-	paddedKey := padKey(key)
-
-	block, err := aes.NewCipher(paddedKey)
-	if err != nil {
-		return "", err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-
-	// Create a nonce. GCM standard recommends 12 bytes
-	nonce := make([]byte, 12)
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return "", err
-	}
-
-	// Encrypt the plaintext
-	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), nil)
-
-	// Combine nonce + ciphertext for storage
-	// Format: base64(nonce + ciphertext + tag)
-	// Note: GCM's Seal already appends the tag to ciphertext
-	combined := append(nonce, ciphertext...) //nolint:gocritic // nonce is make([]byte, 12): cap==len, append always copies
-
-	return base64.StdEncoding.EncodeToString(combined), nil
+	return seal(plaintext, padKey(key))
 }
 
 // ErrKeyTooShort is returned by EncryptWithStrictKey when the supplied key is
@@ -345,79 +368,61 @@ func EncryptWithStrictKey(plaintext string, key []byte) (string, error) {
 	if len(key) < 32 {
 		return "", ErrKeyTooShort
 	}
+	return seal(plaintext, key[:32])
+}
 
-	block, err := aes.NewCipher(key[:32])
+// Decrypt decrypts data encrypted with AES-256-GCM, padding or truncating the
+// key like Encrypt.
+//
+// Deprecated: Use DecryptWithKey or DecryptWithDataKey, or
+// DecryptWithLegacyProjectKey for data under a key without a salt.
+func Decrypt(ciphertext string, key []byte) (string, error) {
+	return open(ciphertext, padKey(key))
+}
+
+func newGCM(key []byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
+// seal returns base64(nonce[12] + ciphertext + tag[16]).
+func seal(plaintext string, key []byte) (string, error) {
+	gcm, err := newGCM(key)
 	if err != nil {
 		return "", err
 	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-
 	nonce := make([]byte, 12)
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return "", err
 	}
-
-	ciphertext := gcm.Seal(nil, nonce, []byte(plaintext), nil)
-	combined := append(nonce, ciphertext...) //nolint:gocritic // nonce is make([]byte, 12): cap==len, append always copies
-
-	return base64.StdEncoding.EncodeToString(combined), nil
+	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plaintext), nil)), nil
 }
 
-// Decrypt decrypts data encrypted with AES-256-GCM
-func Decrypt(ciphertext string, key []byte) (string, error) {
-	// Apply key padding to ensure key is exactly 32 bytes
-	paddedKey := padKey(key)
-
-	// Decode from base64
+func open(ciphertext string, key []byte) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(ciphertext)
 	if err != nil {
 		return "", err
 	}
-
-	// Minimum length check (12 byte nonce + at least 16 byte tag)
 	if len(data) < 28 {
 		return "", fmt.Errorf("ciphertext too short")
 	}
-
-	// Extract nonce and ciphertext
-	nonce := data[:12]
-	ciphertextWithTag := data[12:]
-
-	block, err := aes.NewCipher(paddedKey)
+	gcm, err := newGCM(key)
 	if err != nil {
 		return "", err
 	}
-
-	gcm, err := cipher.NewGCM(block)
+	plaintext, err := gcm.Open(nil, data[:12], data[12:], nil)
 	if err != nil {
 		return "", err
 	}
-
-	// Decrypt
-	plaintext, err := gcm.Open(nil, nonce, ciphertextWithTag, nil)
-	if err != nil {
-		return "", err
-	}
-
 	return string(plaintext), nil
 }
 
-// --- Canonical project-key crypto (mirrors the web app's EncryptionService) ---
+// DeriveProjectKey returns the key string '0'-padded or truncated to 32 bytes.
 //
-// The web app (apps/web, App\Services\EncryptionService) is the platform's
-// source of truth for the crypto contract; this SDK mirrors it. A project key
-// is a RAW STRING — it is NEVER hex/base64-decoded. It is used as ASCII bytes,
-// padded with '0' (0x30) or truncated to 32 bytes for AES-256-GCM; wire format
-// is base64(IV[12] + ciphertext + tag[16]). Decoding the key (e.g. hex) would
-// yield different key bytes and fail GCM authentication against data written by
-// the web or JS, so all consumers (the CLI included) must derive keys this way.
-
-// DeriveProjectKey converts a project key string into the 32-byte AES-256 key,
-// mirroring EncryptionService::padKey (str_pad($k, 32, '0') then substr(0, 32)).
+// Deprecated: Use DeriveDataKey.
 func DeriveProjectKey(key string) []byte {
 	return padKey([]byte(key))
 }
@@ -427,22 +432,23 @@ func DeriveProjectKey(key string) []byte {
 // encrypting secrets under a key any attacker can reproduce.
 var ErrEmptyKey = errors.New("dotenv: project key must not be empty")
 
-// EncryptWithProjectKey encrypts plaintext with a project key string using
-// AES-256-GCM. Mirror of EncryptionService::encryptWithProjectKey.
+// EncryptWithProjectKey encrypts plaintext with a project key string, padded or
+// truncated to 32 bytes.
+//
+// Deprecated: Use EncryptWithKey.
 func EncryptWithProjectKey(plaintext, key string) (string, error) {
 	if key == "" {
 		return "", ErrEmptyKey
 	}
-	return Encrypt(plaintext, []byte(key))
+	return seal(plaintext, padKey([]byte(key)))
 }
 
-// DecryptWithProjectKey decrypts ciphertext produced with a project key string.
-// Mirror of EncryptionService::decryptWithProjectKey.
+// DecryptWithProjectKey decrypts ciphertext written by EncryptWithProjectKey.
+//
+// Deprecated: Use DecryptWithKey, or DecryptWithLegacyProjectKey for data under
+// a key without a salt.
 func DecryptWithProjectKey(ciphertext, key string) (string, error) {
-	if key == "" {
-		return "", ErrEmptyKey
-	}
-	return Decrypt(ciphertext, []byte(key))
+	return DecryptWithLegacyProjectKey(ciphertext, key)
 }
 
 // GenerateKey generates a new 32-byte encryption key
@@ -500,9 +506,9 @@ const (
 	keyProofMessage = "dotenv:key-proof:v2"
 )
 
-// KeyProofs carries both proof formats sent on writes: Legacy verifies keys
-// created before v2 (and lets the server upgrade them), V2 verifies the rest.
+// KeyProofs carries the key proof sent on writes.
 type KeyProofs struct {
+	// Deprecated: the server accepts only V2.
 	Legacy string
 	V2     string
 }
@@ -519,8 +525,9 @@ func DeriveKeyProof(key, saltB64 string, iterations int) (string, error) {
 	return keyProofPrefix + base64.StdEncoding.EncodeToString(mac.Sum(nil)), nil
 }
 
-// DeriveLegacyKeyProof computes the pre-v2 proof format, still accepted for
-// keys created before v2.
+// DeriveLegacyKeyProof computes the pre-v2 proof format.
+//
+// Deprecated: the server no longer accepts this format. Use DeriveKeyProof.
 func DeriveLegacyKeyProof(key, saltB64 string, iterations int) (string, error) {
 	salt, err := base64.StdEncoding.DecodeString(saltB64)
 	if err != nil {
@@ -536,17 +543,15 @@ func DeriveLegacyKeyProof(key, saltB64 string, iterations int) (string, error) {
 	return base64.StdEncoding.EncodeToString(proof), nil
 }
 
-// DeriveKeyProofs computes both proof formats for a write.
+// DeriveKeyProofs returns the v2 key proof in V2.
+//
+// Deprecated: Use DeriveKeyProof.
 func DeriveKeyProofs(key, saltB64 string, iterations int) (KeyProofs, error) {
-	legacy, err := DeriveLegacyKeyProof(key, saltB64, iterations)
-	if err != nil {
-		return KeyProofs{}, err
-	}
 	v2, err := DeriveKeyProof(key, saltB64, iterations)
 	if err != nil {
 		return KeyProofs{}, err
 	}
-	return KeyProofs{Legacy: legacy, V2: v2}, nil
+	return KeyProofs{V2: v2}, nil
 }
 
 // dataKeyDKLen is the AES-256 key length (bytes) derived for client-managed
@@ -575,6 +580,9 @@ const dataKeyDKLen = 32
 // KeyProofIterations. The salt/iterations are the project's existing
 // key_check_salt / key_check_iterations, so no new key material is needed.
 func DeriveDataKey(passphrase, saltB64 string, iterations int) ([]byte, error) {
+	if passphrase == "" {
+		return nil, ErrEmptyKey
+	}
 	salt, err := base64.StdEncoding.DecodeString(saltB64)
 	if err != nil {
 		return nil, fmt.Errorf("invalid data key salt: %w", err)
@@ -605,16 +613,16 @@ func GenerateKeyProof(key string) (saltB64, proofB64 string, iterations int, err
 	return saltB64, proofB64, KeyProofIterations, nil
 }
 
-// VerifyKeyProof reports whether key matches a stored proof (either format) for
-// the given salt and iteration count, using a constant-time comparison. Used to validate a
-// user-supplied old key locally (against a key-history descriptor) before
-// attempting to decrypt an old version — a wrong key is rejected up front.
+// VerifyKeyProof reports whether key matches a stored v2 proof for the given
+// salt and iteration count, using a constant-time comparison. A proof in any
+// other format never matches. Used to validate a user-supplied old key locally
+// (against a key-history descriptor) before attempting to decrypt an old
+// version — a wrong key is rejected up front.
 func VerifyKeyProof(key, saltB64 string, iterations int, expectedProofB64 string) (bool, error) {
-	derive := DeriveLegacyKeyProof
-	if strings.HasPrefix(expectedProofB64, keyProofPrefix) {
-		derive = DeriveKeyProof
+	if !strings.HasPrefix(expectedProofB64, keyProofPrefix) {
+		return false, nil
 	}
-	got, err := derive(key, saltB64, iterations)
+	got, err := DeriveKeyProof(key, saltB64, iterations)
 	if err != nil {
 		return false, err
 	}
