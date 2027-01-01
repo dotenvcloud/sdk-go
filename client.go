@@ -397,7 +397,7 @@ func checkResponse(r *http.Response) error {
 	// Handle specific error types
 	switch r.StatusCode {
 	case http.StatusUnauthorized:
-		return &ErrUnauthorized{Message: errorResponse.Message}
+		return &ErrUnauthorized{Message: errorResponse.Message, apiResponse: apiResponse{errorResponse}}
 	case http.StatusForbidden:
 		resource, id := resolveResource(r)
 		return &ErrForbidden{
@@ -405,25 +405,26 @@ func checkResponse(r *http.Response) error {
 			ID:                 id,
 			Action:             "access",
 			RequiredPermission: extra.RequiredPermission,
+			apiResponse:        apiResponse{errorResponse},
 		}
 	case http.StatusPaymentRequired:
 		return paymentRequiredError(errorResponse, extra)
 	case http.StatusNotFound:
 		resource, id := resolveResource(r)
-		return &ErrNotFound{Resource: resource, ID: id}
+		return &ErrNotFound{Resource: resource, ID: id, apiResponse: apiResponse{errorResponse}}
 	case http.StatusTooManyRequests:
 		retryAfter := 60 // default to 60 seconds
 		if ra, err := strconv.Atoi(strings.TrimSpace(r.Header.Get("Retry-After"))); err == nil {
 			retryAfter = ra
 		}
-		return &ErrRateLimited{RetryAfter: retryAfter}
+		return &ErrRateLimited{RetryAfter: retryAfter, apiResponse: apiResponse{errorResponse}}
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		if errorResponse.Errors != nil {
-			return &ErrValidation{Errors: errorResponse.Errors}
+			return &ErrValidation{Errors: errorResponse.Errors, apiResponse: apiResponse{errorResponse}}
 		}
 	case http.StatusConflict:
 		resource, _ := resolveResource(r)
-		return &ErrConflict{Resource: resource}
+		return &ErrConflict{Resource: resource, apiResponse: apiResponse{errorResponse}}
 	}
 
 	return errorResponse
@@ -451,9 +452,11 @@ func decodeErrorBody(r *http.Response) (*ErrorResponse, errorBodyExtras) {
 func paymentRequiredError(errorResponse *ErrorResponse, extra errorBodyExtras) error {
 	switch errorResponse.ErrorCode {
 	case CodePlanLimitExceeded:
-		return &ErrPlanLimitExceeded{Message: errorResponse.Message, Resource: extra.Resource, UpgradeURL: extra.UpgradeURL}
+		return &ErrPlanLimitExceeded{
+			Message: errorResponse.Message, Resource: extra.Resource, UpgradeURL: extra.UpgradeURL, apiResponse: apiResponse{errorResponse},
+		}
 	case CodePaymentOverdue:
-		return &ErrPaymentOverdue{Message: errorResponse.Message, PayURL: extra.PayURL}
+		return &ErrPaymentOverdue{Message: errorResponse.Message, PayURL: extra.PayURL, apiResponse: apiResponse{errorResponse}}
 	}
 	return errorResponse
 }

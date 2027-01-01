@@ -139,6 +139,8 @@ if err != nil {
 
 `DeriveDataKey` returns the 32-byte data key for use with `EncryptWithDataKey` / `DecryptWithDataKey` when encrypting many values.
 
+A ciphertext that is not valid base64, is too short, or does not open under the key returns an error that matches `errors.Is(err, dotenv.ErrDecryptionFailed)`.
+
 Deprecated, kept for compatibility: `Encrypt`, `Decrypt`, `DeriveProjectKey`, `EncryptWithProjectKey` and `DecryptWithProjectKey` pad or truncate the key to 32 bytes; `DecryptWithLegacyProjectKey` reads data written that way under a key without a salt. `DeriveLegacyKeyProof` and `DeriveKeyProofs` remain, but the server accepts only the v2 proof.
 
 ## Error Handling
@@ -168,6 +170,15 @@ if err != nil {
         overdueErr := err.(*dotenv.ErrPaymentOverdue)
         // overdueErr.PayURL links to the overdue invoice
     }
+}
+```
+
+Every code the API sends has a `Code` constant in `error_codes.go` to compare with the response's `ErrorCode`:
+
+```go
+var apiErr *dotenv.ErrorResponse
+if errors.As(err, &apiErr) && apiErr.ErrorCode == dotenv.CodeRotationInProgress {
+    // A key rotation is running on this project
 }
 ```
 
