@@ -17,8 +17,9 @@
 // # Error handling
 //
 // Errors returned by service methods can be matched with errors.Is against
-// the sentinel variables in errors.go (ErrClientManagedEncryption,
-// ErrInvalidParameterCombination, ErrNoActiveEncryptionKey). Older typed
+// the sentinel variables in errors.go (ErrKeyProofMismatch,
+// ErrInvalidParameterCombination, ErrNoActiveEncryptionKey), or by comparing
+// ErrorResponse.ErrorCode with the Code constants in error_codes.go. Older typed
 // errors (ErrNotFound, ErrUnauthorized, ErrForbidden, ErrValidation,
 // ErrRateLimited, ErrConflict) continue to work and are populated with the
 // resource type set explicitly by services rather than parsed from the URL.

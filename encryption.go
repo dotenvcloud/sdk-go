@@ -401,13 +401,22 @@ func seal(plaintext string, key []byte) (string, error) {
 	return base64.StdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plaintext), nil)), nil
 }
 
+// ErrDecryptionFailed matches, with errors.Is, a ciphertext that is not valid
+// base64, is too short, or does not open under the key.
+var ErrDecryptionFailed = errors.New("dotenv: decryption failed")
+
+type decryptionError struct{ err error }
+
+func (e decryptionError) Error() string   { return e.err.Error() }
+func (e decryptionError) Unwrap() []error { return []error{ErrDecryptionFailed, e.err} }
+
 func open(ciphertext string, key []byte) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(ciphertext)
 	if err != nil {
-		return "", err
+		return "", decryptionError{err}
 	}
 	if len(data) < 28 {
-		return "", fmt.Errorf("ciphertext too short")
+		return "", decryptionError{fmt.Errorf("ciphertext too short")}
 	}
 	gcm, err := newGCM(key)
 	if err != nil {
@@ -415,7 +424,7 @@ func open(ciphertext string, key []byte) (string, error) {
 	}
 	plaintext, err := gcm.Open(nil, data[:12], data[12:], nil)
 	if err != nil {
-		return "", err
+		return "", decryptionError{err}
 	}
 	return string(plaintext), nil
 }

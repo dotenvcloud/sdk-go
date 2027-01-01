@@ -35,7 +35,8 @@ func (e *ErrorResponse) Error() string {
 // `ErrValidation` / `ErrorResponse` callers continue to work.
 var (
 	// ErrClientManagedEncryption — server returned `client_managed_encryption`.
-	// Caller must supply their own key (CLI prompts for --client-key).
+	//
+	// Deprecated: The API no longer sends this code.
 	ErrClientManagedEncryption = errors.New("project uses client-managed encryption")
 
 	// ErrInvalidParameterCombination — server returned
@@ -57,8 +58,9 @@ var (
 	// the project's key uses the v2 proof and none was sent.
 	ErrKeyProofClientOutdated = errors.New("project key needs a newer client; update the dotEnv CLI or SDK")
 
-	// ErrKeyVersionConflict — server returned `key_version_conflict`: a re-encrypt
-	// submission raced a rotation; refetch the pending set and retry.
+	// ErrKeyVersionConflict — server returned `key_version_conflict`.
+	//
+	// Deprecated: The API no longer sends this code.
 	ErrKeyVersionConflict = errors.New("key version conflict; refetch pending versions and retry")
 
 	// ErrContentRequiredForOldKey — server returned `content_required_for_old_key`:
@@ -80,15 +82,15 @@ var (
 // added here surface to callers via `errors.Is`.
 var errCodeMap = map[string]error{
 	"client_managed_encryption":     ErrClientManagedEncryption,
-	"invalid_parameter_combination": ErrInvalidParameterCombination,
-	"no_active_encryption_key":      ErrNoActiveEncryptionKey,
-	"key_proof_mismatch":            ErrKeyProofMismatch,
-	"key_proof_required":            ErrKeyProofRequired,
-	"key_proof_client_outdated":     ErrKeyProofClientOutdated,
+	CodeInvalidParameterCombination: ErrInvalidParameterCombination,
+	CodeNoActiveEncryptionKey:       ErrNoActiveEncryptionKey,
+	CodeKeyProofMismatch:            ErrKeyProofMismatch,
+	CodeKeyProofRequired:            ErrKeyProofRequired,
+	CodeKeyProofClientOutdated:      ErrKeyProofClientOutdated,
 	"key_version_conflict":          ErrKeyVersionConflict,
-	"content_required_for_old_key":  ErrContentRequiredForOldKey,
-	"version_protected":             ErrVersionProtected,
-	"version_locked":                ErrVersionLocked,
+	CodeContentRequiredForOldKey:    ErrContentRequiredForOldKey,
+	CodeVersionProtected:            ErrVersionProtected,
+	CodeVersionLocked:               ErrVersionLocked,
 }
 
 // ErrAPI wraps an ErrorResponse with a sentinel for `errors.Is` while keeping
@@ -110,8 +112,19 @@ func (e *ErrAPI) Error() string {
 
 func (e *ErrAPI) Unwrap() error { return e.Sentinel }
 
+// As lets errors.As reach the *ErrorResponse behind the sentinel.
+func (e *ErrAPI) As(target any) bool {
+	if t, ok := target.(**ErrorResponse); ok && e.ErrorResponse != nil {
+		*t = e.ErrorResponse
+		return true
+	}
+	return false
+}
+
 // IsClientManagedEncryption reports whether err (or any wrapped error) is
 // the server's `client_managed_encryption` response.
+//
+// Deprecated: The API no longer sends this code.
 func IsClientManagedEncryption(err error) bool {
 	return errors.Is(err, ErrClientManagedEncryption)
 }
@@ -122,21 +135,35 @@ func IsInvalidParameterCombination(err error) bool {
 	return errors.Is(err, ErrInvalidParameterCombination)
 }
 
+// apiResponse lets a typed error unwrap to the response it came from, so
+// errors.As(err, &*ErrorResponse) reaches the server's error code.
+type apiResponse struct{ response *ErrorResponse }
+
+func (r apiResponse) Unwrap() error {
+	if r.response == nil {
+		return nil
+	}
+	return r.response
+}
+
 // Common error types
 type (
 	// ErrNotFound indicates a resource was not found
 	ErrNotFound struct {
+		apiResponse
 		Resource string
 		ID       string
 	}
 
 	// ErrUnauthorized indicates authentication failed
 	ErrUnauthorized struct {
+		apiResponse
 		Message string
 	}
 
 	// ErrForbidden indicates access is denied to a resource
 	ErrForbidden struct {
+		apiResponse
 		Resource           string
 		ID                 string
 		Action             string // e.g., "access", "modify", "delete"
@@ -145,16 +172,19 @@ type (
 
 	// ErrRateLimited indicates rate limit exceeded
 	ErrRateLimited struct {
+		apiResponse
 		RetryAfter int
 	}
 
 	// ErrValidation indicates validation failed
 	ErrValidation struct {
+		apiResponse
 		Errors map[string]string
 	}
 
 	// ErrConflict indicates a resource conflict (e.g., duplicate)
 	ErrConflict struct {
+		apiResponse
 		Resource string
 		Field    string
 		Value    string
@@ -163,6 +193,7 @@ type (
 	// ErrPlanLimitExceeded indicates the organization is over a plan limit or
 	// its metered API allowance. UpgradeURL is empty when the server sends none.
 	ErrPlanLimitExceeded struct {
+		apiResponse
 		Message    string
 		Resource   string
 		UpgradeURL string
@@ -170,6 +201,7 @@ type (
 
 	// ErrPaymentOverdue indicates the organization is suspended for an overdue invoice.
 	ErrPaymentOverdue struct {
+		apiResponse
 		Message string
 		PayURL  string
 	}

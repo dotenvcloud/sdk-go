@@ -59,3 +59,26 @@ func TestDecryptWithLegacyProjectKeyReadsPaddedKeyData(t *testing.T) {
 		t.Fatalf("empty key err = %v", err)
 	}
 }
+
+func TestDecryptFailuresMatchErrDecryptionFailed(t *testing.T) {
+	key := make([]byte, 32)
+	ct, err := EncryptWithDataKey(testRoundTripPlaintext, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherKey := make([]byte, 32)
+	otherKey[0] = 1
+
+	for name, ciphertext := range map[string]string{"wrong key": ct, "not base64": "%%%", "too short": "AAAA"} {
+		t.Run(name, func(t *testing.T) {
+			if _, openErr := DecryptWithDataKey(ciphertext, otherKey); !errors.Is(openErr, ErrDecryptionFailed) {
+				t.Fatalf("err = %v, want ErrDecryptionFailed", openErr)
+			}
+		})
+	}
+
+	_, err = DecryptWithDataKey(ct, otherKey)
+	if err.Error() != "cipher: message authentication failed" {
+		t.Fatalf("message = %q", err.Error())
+	}
+}
